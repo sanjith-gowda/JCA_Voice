@@ -1,0 +1,25 @@
+# --- Toolchains / SDKs (large, machine-specific — install locally) ---
+android-sdk/
+jdk17/
+platform-tools/
+venv/
+
+# --- Downloaded third-party artifacts (re-fetchable; extracted into the tree) ---
+vendor/
+
+# --- Build outputs ---
+jcb_advertiser/build/
+*.apk
+
+# --- Runtime data / logs / RE captures (large / device-specific) ---
+voice_logs/
+live_capture.jsonl
+*.btsnoop
+checksum_cycle.jsonl
+recordings.jsonl
+bugreport_*.zip
+
+# --- OS / editor / Python cruft ---
+.DS_Store
+__pycache__/
+*.pyc

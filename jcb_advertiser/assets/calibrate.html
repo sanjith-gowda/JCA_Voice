@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JCB Calibration</title>
+<style>
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,sans-serif; background:#0f1115; color:#e8eaed; }
+  .wrap { max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; } h1 .c { color:#f5b301; }
+  .lead { color:#8b93a3; font-size:13px; margin-bottom:14px; }
+  .dur { background:#1a1d24; border:1px solid #2a2f3a; border-radius:14px; padding:12px; margin-bottom:14px; }
+  .dur .cur { font-size:26px; font-weight:700; color:#22c55e; text-align:center; margin-bottom:10px; }
+  .presets { display:flex; flex-wrap:wrap; gap:6px; }
+  .presets button { flex:1; min-width:64px; padding:8px 4px; border-radius:10px; border:1px solid #2a2f3a;
+                    background:#242a33; color:#e8eaed; font-weight:600; cursor:pointer; }
+  .presets button.active { background:#f5b301; color:#111; border-color:#f5b301; }
+  .customrow { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .customrow input { flex:1; background:#333; color:#eee; border:1px solid #555; padding:8px; border-radius:8px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+  .grid button { padding:18px 10px; border-radius:14px; border:1px solid #2a2f3a; background:#1e2530;
+                 color:#e8eaed; font-size:16px; font-weight:600; cursor:pointer; }
+  .grid button:active { transform:scale(.97); }
+  .grid button .bits { display:block; font-size:11px; color:#8b93a3; margin-top:3px; font-family:monospace; }
+  .stop { width:100%; margin-top:12px; padding:16px; border-radius:14px; border:none; background:#ef4444;
+          color:#fff; font-size:16px; font-weight:700; cursor:pointer; }
+  #log { margin-top:14px; height:180px; overflow-y:auto; background:#0d0f13; border:1px solid #2a2f3a;
+         border-radius:12px; padding:10px; font-family:monospace; font-size:12px; color:#22c55e; white-space:pre-wrap; }
+  a { color:#8b93a3; font-size:13px; }
+</style></head>
+<body>
+<div class="wrap">
+  <h1><span class="c">JCB</span> Calibration</h1>
+  <div class="lead">Pick a duration, then tap an action — it runs for exactly that time and auto-stops.
+     Note how far it moves/turns to map time → angle.</div>
+
+  <div class="dur">
+    <div class="cur" id="cur-dur">400 ms</div>
+    <div class="presets" id="presets"></div>
+    <div class="customrow">
+      <input type="number" id="custom-ms" placeholder="custom ms (e.g. 250)" min="10" max="5000">
+      <button onclick="setCustom()" style="padding:8px 14px; border-radius:8px; border:1px solid #555; background:#242a33; color:#eee;">Use</button>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <button class="stop" onclick="stopAll()">STOP</button>
+  <div id="log"></div>
+  <p><a href="/">← back to controller</a> &nbsp; <a href="/debug">byte panel →</a></p>
+</div>
+
+<script>
+const PREFIX = "0c07e925b5653130";
+let durMs = 400;
+const PRESETS = [10,50,100,200,300,400,500,700,1000,1500,2000,3000];
+// bit, label, speed (drive needs throttle; turns/arm/body use 0)
+const ACTIONS = [
+  {bit:0x01, label:"▲ Forward", spd:0x21},
+  {bit:0x02, label:"▼ Back",    spd:0x21},
+  {bit:0x04, label:"◄ Left (turn)",  spd:0x00},
+  {bit:0x08, label:"► Right (turn)", spd:0x00},
+  {bit:0x20, label:"Arm ▲ Up",   spd:0x00},
+  {bit:0x10, label:"Arm ▼ Down",  spd:0x00},
+  {bit:0x40, label:"Body ↺ Left",  spd:0x00},
+  {bit:0x80, label:"Body ↻ Right", spd:0x00},
+];
+function hex2(n){ return (n&0xff).toString(16).padStart(2,"0"); }
+function buildPayload(bit, spd){
+  const sound = 0x05;
+  let hex = PREFIX + hex2(bit) + hex2(sound) + hex2(spd) + hex2(spd) + "3c00" + "01" + "000000";
+  let x=0; for(let i=0;i<18;i++) x^=parseInt(hex.substr(i*2,2),16); x^=0xe9;
+  return hex + hex2(x);
+}
+function log(m){ const el=document.getElementById("log"); el.textContent += m+"\n"; el.scrollTop=el.scrollHeight; }
+function setDur(ms){ durMs=ms; document.getElementById("cur-dur").textContent=ms+" ms";
+  document.querySelectorAll("#presets button").forEach(b=>b.classList.toggle("active", parseInt(b.dataset.ms)===ms)); }
+function setCustom(){ const v=parseInt(document.getElementById("custom-ms").value); if(v>=10){ setDur(v);
+  document.querySelectorAll("#presets button").forEach(b=>b.classList.remove("active")); } }
+
+const pres = document.getElementById("presets");
+PRESETS.forEach(ms=>{ const b=document.createElement("button"); b.textContent=ms>=1000?(ms/1000+"s"):(ms+"ms");
+  b.dataset.ms=ms; b.onclick=()=>setDur(ms); if(ms===400)b.classList.add("active"); pres.appendChild(b); });
+
+const grid = document.getElementById("grid");
+ACTIONS.forEach(a=>{ const b=document.createElement("button");
+  b.innerHTML = a.label + "<span class='bits'>bit "+hex2(a.bit)+" spd "+hex2(a.spd)+"</span>";
+  b.onclick = async ()=>{
+    const payload = buildPayload(a.bit, a.spd);
+    log("▶ "+a.label+"  for "+durMs+"ms  ["+payload+"]");
+    await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name:"calib",payload,pulse_ms:durMs})});
+  };
+  grid.appendChild(b);
+});
+async function stopAll(){ await fetch("/stop",{method:"POST"}); log("■ stop"); }
+</script>
+</body></html>

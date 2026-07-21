@@ -1,0 +1,297 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>JCB Control Panel</title>
+<style>
+body { font-family: -apple-system, sans-serif; margin: 20px; background:#1e1e1e; color:#eee; }
+.row { display:flex; gap:8px; margin-bottom:6px; align-items:center; }
+input[type=text] { background:#333; color:#eee; border:1px solid #555; padding:4px 6px; border-radius:4px; }
+.name { width:140px; }
+.payload { width:420px; font-family: monospace; }
+button { padding:4px 10px; border-radius:4px; border:1px solid #555; background:#444; color:#eee; cursor:pointer; }
+button:hover { background:#555; }
+#log { width:100%; height:260px; background:#111; color:#0f0; font-family: monospace; font-size:12px;
+       padding:8px; box-sizing:border-box; overflow-y:scroll; white-space:pre-wrap; }
+.topbar { margin-bottom:16px; }
+.topbar button { margin-right:8px; }
+h2 { margin-top: 24px; }
+.builder { background:#252525; border:1px solid #444; border-radius:6px; padding:12px; }
+.brow { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
+.brow label { font-size:12px; color:#aaa; }
+select { background:#333; color:#eee; border:1px solid #555; padding:4px; border-radius:4px; }
+.flabel { font-size:11px; color:#888; margin-left:4px; }
+.seg-prefix { font-family: monospace; color:#666; font-size:13px; }
+.seg { font-family: monospace; font-size:14px; text-align:center; padding:4px 2px; }
+</style></head>
+<body>
+<p><a href="/" style="color:#4ea1ff; text-decoration:none; font-size:14px;">← back to controller</a>
+   &nbsp;·&nbsp; <a href="/calibrate" style="color:#4ea1ff; text-decoration:none; font-size:14px;">🎯 calibration</a></p>
+<h1>JCB Control Panel</h1>
+<div class="topbar">
+  <button onclick="stopAdv()">STOP Advertising</button>
+  <button onclick="addRow()">+ Add Action</button>
+  <button onclick="correlate()">Pull & Correlate</button>
+</div>
+
+<h2>Byte Builder</h2>
+<div class="builder">
+  <div class="brow">
+    <label>Direction</label>
+    <select id="b_dir">
+      <option value="00">None</option>
+      <option value="01">Front</option>
+      <option value="02">Back</option>
+      <option value="04">Left</option>
+      <option value="08">Right</option>
+      <option value="10">Arm Down</option>
+      <option value="20">Arm Up</option>
+      <option value="40">Body Left</option>
+      <option value="80">Body Right</option>
+    </select>
+    <label>Sound</label>
+    <select id="b_sound">
+      <option value="04">Off</option>
+      <option value="05">On</option>
+    </select>
+    <label>Speed (hex byte)</label>
+    <input type="text" id="b_speed" value="00" size="4">
+    <label>Counter (hex byte)</label>
+    <input type="text" id="b_counter" value="01" size="4">
+    <label>Checksum (hex byte)</label>
+    <input type="text" id="b_checksum" value="00" size="4">
+  </div>
+  <div class="brow">
+    <label>Composed payload</label>
+    <input type="text" id="b_composed" class="payload" readonly>
+    <button onclick="builderSend()">Send</button>
+    <button onclick="builderAddRow()">+ Add as Row</button>
+  </div>
+  <div class="brow">
+    <label>Checksum brute-force: dwell (s)</label>
+    <input type="text" id="b_dwell" value="1.2" size="4">
+    <button onclick="bruteStart()">Start cycling checksum (0x00-0xFF)</button>
+    <button onclick="bruteStop()">Stop cycling</button>
+  </div>
+  <div class="brow">
+    <span style="color:#aaa; font-size:12px;">While cycling: click Rec Start right before you notice a reaction, Rec End right after -- the log will show which checksum was active.</span>
+  </div>
+</div>
+
+<h2>Actions</h2>
+<div id="rows"></div>
+<h2>Log</h2>
+<div id="log"></div>
+
+<script>
+function log(msg) {
+  const el = document.getElementById('log');
+  el.textContent += msg + "\n";
+  el.scrollTop = el.scrollHeight;
+}
+
+async function loadActions() {
+  const r = await fetch('/actions');
+  const actions = await r.json();
+  const rows = document.getElementById('rows');
+  rows.innerHTML = '';
+  actions.forEach(a => addRow(a.name, a.payload));
+}
+
+const PREFIX = "0c07e925b5653130";
+
+function parsePayload(hex) {
+  hex = (hex || "").trim();
+  if (hex.length !== 38) return null;
+  return {
+    dir: hex.substr(16, 2),
+    sound: hex.substr(18, 2),
+    speed: hex.substr(20, 2),
+    counter: hex.substr(28, 2),
+    checksum: hex.substr(36, 2),
+  };
+}
+
+function composeFromFields(dir, sound, speed, counter, checksum) {
+  dir = dir.padStart(2, '0').slice(-2);
+  sound = sound.padStart(2, '0').slice(-2);
+  speed = speed.padStart(2, '0').slice(-2);
+  counter = counter.padStart(2, '0').slice(-2);
+  checksum = checksum.padStart(2, '0').slice(-2);
+  return PREFIX + dir + sound + speed + speed + "3c00" + counter + "000000" + checksum;
+}
+
+const SEGMENT_LENGTHS = [15, 2, 7, 2, 2, 2, 6, 2];
+const DEFAULT_PAYLOAD = "0c07e925b5653130000400003c000100000000";
+
+function splitSegments(hex) {
+  hex = (hex || DEFAULT_PAYLOAD).trim();
+  if (hex.length !== 38) hex = DEFAULT_PAYLOAD;
+  const segs = [];
+  let pos = 0;
+  for (const len of SEGMENT_LENGTHS) {
+    segs.push(hex.substr(pos, len));
+    pos += len;
+  }
+  return segs;
+}
+
+function addRow(name = "New Action", payload = "") {
+  const rows = document.getElementById('rows');
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.dataset.recStart = "";
+
+  const segs = splitSegments(payload);
+
+  const segInputs = segs.map((s, i) =>
+    `<input type="text" class="seg s${i}" value="${s}" maxlength="${SEGMENT_LENGTHS[i]}" style="width:${SEGMENT_LENGTHS[i] + 1.5}ch;">`
+  ).join('');
+
+  row.innerHTML = `
+    <input type="text" class="name" value="${name}" style="width:110px;">
+    ${segInputs}
+    <button class="fixcs" title="Auto-compute correct checksum">Fix CS</button>
+    <button class="send">Send</button>
+    <button class="recstart">Rec Start</button>
+    <button class="recend" disabled>Rec End</button>
+    <button class="del">X</button>
+  `;
+  const nameInput = row.querySelector('.name');
+  const recStartBtn = row.querySelector('.recstart');
+  const recEndBtn = row.querySelector('.recend');
+  const segEls = SEGMENT_LENGTHS.map((_, i) => row.querySelector(`.s${i}`));
+
+  function currentPayload() {
+    return segEls.map(el => el.value).join('');
+  }
+  segEls.forEach(el => {
+    el.addEventListener('input', saveActions);
+    el.addEventListener('change', saveActions);
+  });
+
+  row.querySelector('.fixcs').onclick = () => {
+    const full = currentPayload();
+    if (full.length !== 38) { log('Cannot fix checksum: payload not 38 hex chars.'); return; }
+    const bytes = [];
+    for (let i = 0; i < 18; i++) bytes.push(parseInt(full.substr(i*2, 2), 16));
+    let x = 0;
+    for (const b of bytes) x ^= b;
+    x ^= 0xe9;
+    // checksum is the last segment (s7)
+    segEls[7].value = x.toString(16).padStart(2, '0');
+    saveActions();
+    log(`Fixed checksum for '${nameInput.value}': ${currentPayload()}`);
+  };
+
+  row.querySelector('.send').onclick = async () => {
+    const payload = currentPayload();
+    const r = await fetch('/send', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name: nameInput.value, payload})});
+    const j = await r.json();
+    log(j.ok ? `Sent '${nameInput.value}': ${payload}` : `ERROR: ${j.error}`);
+  };
+
+  recStartBtn.onclick = () => {
+    row.dataset.recStart = (Date.now() / 1000).toString();
+    log(`Recording started: '${nameInput.value}'`);
+    recStartBtn.disabled = true;
+    recEndBtn.disabled = false;
+  };
+
+  recEndBtn.onclick = async () => {
+    const start = parseFloat(row.dataset.recStart);
+    const end = Date.now() / 1000;
+    row.dataset.recStart = "";
+    recStartBtn.disabled = false;
+    recEndBtn.disabled = true;
+    log(`Recorded '${nameInput.value}' duration=${(end-start).toFixed(1)}s -- correlating...`);
+    const r = await fetch('/record', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name: nameInput.value, payload: currentPayload(), start, end})});
+    const j = await r.json();
+    log(j.correlation);
+  };
+
+  row.querySelector('.del').onclick = () => { row.remove(); saveActions(); };
+  nameInput.oninput = saveActions;
+
+  rows.appendChild(row);
+}
+
+async function saveActions() {
+  const rows = [...document.querySelectorAll('#rows .row')].map(row => {
+    const segEls = SEGMENT_LENGTHS.map((_, i) => row.querySelector(`.s${i}`));
+    return {
+      name: row.querySelector('.name').value,
+      payload: segEls.map(el => el.value).join(''),
+    };
+  });
+  await fetch('/actions', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(rows)});
+}
+
+async function stopAdv() {
+  await fetch('/stop', {method:'POST'});
+  log('Stopped advertising.');
+}
+
+async function correlate() {
+  log('Correlating...');
+  const r = await fetch('/correlate');
+  const j = await r.json();
+  log(j.result);
+}
+
+function composeByte() {
+  const prefix = "0c07e925b5653130";
+  const dir = document.getElementById('b_dir').value;
+  const sound = document.getElementById('b_sound').value;
+  const speed = document.getElementById('b_speed').value.padStart(2, '0').slice(-2);
+  const counter = document.getElementById('b_counter').value.padStart(2, '0').slice(-2);
+  const checksum = document.getElementById('b_checksum').value.padStart(2, '0').slice(-2);
+  const composed = prefix + dir + sound + speed + speed + "3c00" + counter + "000000" + checksum;
+  document.getElementById('b_composed').value = composed;
+  return composed;
+}
+
+['b_dir', 'b_sound', 'b_speed', 'b_counter', 'b_checksum'].forEach(id => {
+  document.getElementById(id).addEventListener('input', composeByte);
+  document.getElementById(id).addEventListener('change', composeByte);
+});
+
+async function builderSend() {
+  const payload = composeByte();
+  const r = await fetch('/send', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name: 'builder', payload})});
+  const j = await r.json();
+  log(j.ok ? `Sent (builder): ${payload}` : `ERROR: ${j.error}`);
+}
+
+function builderAddRow() {
+  const payload = composeByte();
+  addRow("New Action", payload);
+  saveActions();
+}
+
+function base18() {
+  const prefix = "0c07e925b5653130";
+  const dir = document.getElementById('b_dir').value;
+  const sound = document.getElementById('b_sound').value;
+  const speed = document.getElementById('b_speed').value.padStart(2, '0').slice(-2);
+  const counter = document.getElementById('b_counter').value.padStart(2, '0').slice(-2);
+  return prefix + dir + sound + speed + speed + "3c00" + counter + "000000";
+}
+
+async function bruteStart() {
+  const dwell = parseFloat(document.getElementById('b_dwell').value) || 1.2;
+  const r = await fetch('/brute_start', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({base18: base18(), dwell})});
+  await r.json();
+  log(`Started cycling checksum 0x00-0xFF (base=${base18()}, dwell=${dwell}s). Watch the JCB!`);
+}
+
+async function bruteStop() {
+  await fetch('/brute_stop', {method:'POST'});
+  log('Stopped checksum cycling.');
+}
+
+composeByte();
+loadActions();
+</script>
+</body></html>

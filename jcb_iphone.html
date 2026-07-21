@@ -1,0 +1,145 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>JCB iPhone (Web Bluetooth)</title>
+<style>
+  :root{--bg:#0f1115;--panel:#1a1d24;--edge:#2a2f3a;--accent:#f5b301;--txt:#e8eaed;--dim:#8b93a3;--live:#22c55e;--danger:#ef4444;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);}
+  .wrap{max-width:520px;margin:0 auto;padding:14px;}
+  h1{font-size:19px;} h1 .c{color:var(--accent);}
+  .lead{color:var(--dim);font-size:13px;margin-bottom:12px;}
+  button{font-family:inherit;font-size:15px;font-weight:600;color:var(--txt);background:var(--panel);
+         border:1px solid var(--edge);border-radius:12px;padding:12px;cursor:pointer;}
+  button:active{transform:scale(.97);}
+  .big{width:100%;padding:16px;font-size:17px;margin-bottom:10px;}
+  .connect{background:#14532d;border-color:#166534;color:#dcfce7;}
+  .connected{background:#166534;}
+  select,input{background:#333;color:#eee;border:1px solid #555;padding:9px;border-radius:8px;font-size:14px;width:100%;}
+  .row{display:flex;gap:8px;align-items:center;margin:8px 0;}
+  .svc{background:#13161c;border:1px solid var(--edge);border-radius:10px;padding:8px;margin:6px 0;font-family:monospace;font-size:12px;}
+  .svc .ch{color:var(--dim);margin-left:10px;}
+  .svc .w{color:var(--live);}
+  #log{margin-top:12px;height:200px;overflow-y:auto;background:#0d0f13;border:1px solid var(--edge);
+       border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#8fef8f;white-space:pre-wrap;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0;}
+  .stop{background:var(--danger);border-color:var(--danger);color:#fff;}
+  h3{font-size:14px;margin:14px 0 4px;color:var(--dim);}
+</style></head>
+<body>
+<div class="wrap">
+  <h1><span class="c">JCB</span> iPhone · Web Bluetooth</h1>
+  <div class="lead">Open this in the <b>Bluefy</b> browser (App Store). Tap Connect, pick the JCB,
+     then we find its control characteristic and drive it.</div>
+
+  <button class="big connect" id="btn-connect">🔗 Connect to JCB</button>
+
+  <div id="explore" style="display:none;">
+    <h3>Services / characteristics</h3>
+    <div id="services"></div>
+
+    <h3>Write test</h3>
+    <div class="row"><select id="char-select"></select></div>
+    <div class="row">
+      <input type="text" id="hex" placeholder="hex to write" value="0c07e925b5653130000400003c000100000012">
+      <button id="btn-write" style="min-width:80px;">Write</button>
+    </div>
+    <div class="grid">
+      <button id="t-fwd">▲ Forward (test)</button>
+      <button id="t-stop" class="stop">■ Stop (test)</button>
+    </div>
+    <div class="lead">The command bytes may be the same 19-byte format we use over the air.
+       We'll write to each writable characteristic to find the one that moves the JCB.</div>
+  </div>
+
+  <h3>Log</h3>
+  <div id="log"></div>
+</div>
+
+<script>
+const PREFIX = "0c07e925b5653130";
+// Web Bluetooth needs services declared up front to access them. Cover the
+// JCB's advertised UUID + the modules cheap BLE toys usually use.
+const OPTIONAL_SERVICES = [
+  "871dbf28-8d41-4679-a808-dc518d4c1c88",           // JCB (from advertising)
+  "0000ffe0-0000-1000-8000-00805f9b34fb",           // HM-10 / CC254x FFE0
+  "0000ffe5-0000-1000-8000-00805f9b34fb",
+  "0000fff0-0000-1000-8000-00805f9b34fb",           // common FFF0
+  "0000ffb0-0000-1000-8000-00805f9b34fb",
+  "6e400001-b5a3-f393-e0a9-e50e24dcca9e",           // Nordic UART
+  "0000fee0-0000-1000-8000-00805f9b34fb",
+  "0000fee7-0000-1000-8000-00805f9b34fb",
+  0xffe0, 0xfff0, 0xffe5, 0xffb0, 0xfee0,
+  "generic_access","device_information",
+];
+
+let device=null, gatt=null;
+const writable = [];  // {label, char}
+
+function log(m){const el=document.getElementById("log"); el.textContent+=m+"\n"; el.scrollTop=el.scrollHeight;}
+function hex2(n){return (n&0xff).toString(16).padStart(2,"0");}
+function checksum(hex18){let x=0;for(let i=0;i<18;i++)x^=parseInt(hex18.substr(i*2,2),16);return x^0xe9;}
+function build(dir,snd,spd){
+  let h=PREFIX+hex2(dir)+hex2(snd)+hex2(spd)+hex2(spd)+"3c00"+"01"+"000000";
+  return h+hex2(checksum(h));
+}
+function hexToBytes(h){h=h.trim();const a=new Uint8Array(h.length/2);for(let i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a;}
+
+async function connect(){
+  if(!navigator.bluetooth){ log("❌ Web Bluetooth not available. Use the Bluefy browser."); return; }
+  try{
+    log("Requesting device…");
+    device = await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:OPTIONAL_SERVICES});
+    log("Selected: "+(device.name||"(no name)")+" ["+device.id+"]");
+    device.addEventListener("gattserverdisconnected", ()=>{ log("⚠️ disconnected"); document.getElementById("btn-connect").className="big connect"; document.getElementById("btn-connect").textContent="🔗 Connect to JCB"; });
+    gatt = await device.gatt.connect();
+    log("✅ connected. Discovering services…");
+    document.getElementById("btn-connect").className="big connect connected";
+    document.getElementById("btn-connect").textContent="✅ "+(device.name||"connected");
+    await enumerate();
+    document.getElementById("explore").style.display="";
+  }catch(e){ log("error: "+e.message); }
+}
+
+async function enumerate(){
+  writable.length=0;
+  const svcDiv=document.getElementById("services"); svcDiv.innerHTML="";
+  const sel=document.getElementById("char-select"); sel.innerHTML="";
+  let services=[];
+  try{ services = await gatt.getPrimaryServices(); }catch(e){ log("getPrimaryServices failed: "+e.message); }
+  log("found "+services.length+" service(s)");
+  for(const s of services){
+    let chars=[];
+    try{ chars = await s.getCharacteristics(); }catch(e){ chars=[]; }
+    let html="<b>"+s.uuid+"</b>";
+    for(const c of chars){
+      const p=c.properties;
+      const props=[p.read&&"read",p.write&&"write",p.writeWithoutResponse&&"writeNR",p.notify&&"notify"].filter(Boolean).join(",");
+      const w=(p.write||p.writeWithoutResponse);
+      html+="<div class='ch"+(w?" w":"")+"'>"+c.uuid.slice(0,8)+"  ["+props+"]"+(w?"  ◄ writable":"")+"</div>";
+      if(w){ writable.push({label:s.uuid.slice(0,8)+"/"+c.uuid.slice(0,8), char:c});
+        const o=document.createElement("option"); o.value=String(writable.length-1); o.textContent=writable[writable.length-1].label; sel.appendChild(o); }
+    }
+    const d=document.createElement("div"); d.className="svc"; d.innerHTML=html; svcDiv.appendChild(d);
+  }
+  log(writable.length+" writable characteristic(s) — pick one and test writes.");
+}
+
+async function writeHex(h){
+  const idx=parseInt(document.getElementById("char-select").value);
+  if(isNaN(idx)||!writable[idx]){ log("no writable characteristic selected"); return; }
+  const c=writable[idx].char;
+  const bytes=hexToBytes(h);
+  try{
+    if(c.properties.writeWithoutResponse) await c.writeValueWithoutResponse(bytes);
+    else await c.writeValueWithResponse(bytes);
+    log("→ wrote "+h+" to "+writable[idx].label);
+  }catch(e){ log("write failed: "+e.message); }
+}
+
+document.getElementById("btn-connect").onclick=connect;
+document.getElementById("btn-write").onclick=()=>writeHex(document.getElementById("hex").value);
+document.getElementById("t-fwd").onclick=()=>writeHex(build(0x01,0x05,0x21));
+document.getElementById("t-stop").onclick=()=>writeHex(build(0x00,0x04,0x00));
+</script>
+</body></html>

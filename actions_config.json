@@ -1,0 +1,78 @@
+[
+  {
+    "name": "Connect",
+    "payload": "0c07e925b5653130000500003c0002000000c4"
+  },
+  {
+    "name": "Demo?",
+    "payload": "0c07e925b5653130600400003c002d0000008a"
+  },
+  {
+    "name": "Sound Off",
+    "payload": "0c07e925b5653130000400003c002b000000ec"
+  },
+  {
+    "name": "Front",
+    "payload": "0c07e925b5653130010421213c005400000092"
+  },
+  {
+    "name": "back with sound",
+    "payload": "0c07e925b5653130020529293c005400000090"
+  },
+  {
+    "name": "front+right",
+    "payload": "0c07e925b5653130090421213c00540000009a"
+  },
+  {
+    "name": "front+right+sound",
+    "payload": "0c07e925b5653130090521213c00540000009b"
+  },
+  {
+    "name": "Back",
+    "payload": "0c07e925b5653130020429293c009300000056"
+  },
+  {
+    "name": "Right",
+    "payload": "0c07e925b5653130080400003c00850000004a"
+  },
+  {
+    "name": "Left",
+    "payload": "0c07e925b5653130040400003c0020000000e3"
+  },
+  {
+    "name": "Arm Up",
+    "payload": "0c07e925b5653130200400003c007a0000009d"
+  },
+  {
+    "name": "Arm Down",
+    "payload": "0c07e925b5653130100400003c006c000000bb"
+  },
+  {
+    "name": "Body Right",
+    "payload": "0c07e925b5653130800400003c007d0000003a"
+  },
+  {
+    "name": "Body Left",
+    "payload": "0c07e925b5653130400400003c00d600000051"
+  },
+  {
+    "name": "Sound on",
+    "payload": "0c07e925b5653130000500003c009300000055"
+  },
+  {
+    "name": "Front slow ",
+    "payload": "0c07e925b565313001040b0b3c005300000095"
+  },
+  {
+    "name": "back slow",
+    "payload": "0c07e925b565313002040b0b3c00f300000036"
+  },
+  {
+    "name": "Back ultra slow ",
+    "payload": "0c07e925b5653130020408083c00f300000036"
+  },
+  {
+    "name": "front with sound",
+    "payload": "0c07e925b5653130010521213c005400000093"
+  }
+]

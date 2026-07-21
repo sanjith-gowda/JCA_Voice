@@ -1,0 +1,1112 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>JCB Controller</title>
+<style>
+  :root {
+    --bg:#0f1115; --panel:#1a1d24; --edge:#2a2f3a; --accent:#f5b301; --accent2:#3b82f6;
+    --txt:#e8eaed; --dim:#8b93a3; --live:#22c55e; --danger:#ef4444;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg);
+         color:var(--txt); overflow:hidden; height:100vh; }
+  .wrap { max-width:900px; margin:0 auto; padding:14px; display:flex; flex-direction:column;
+          height:100vh; gap:12px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  h1 { font-size:18px; margin:0; letter-spacing:.5px; }
+  h1 .jcb { color:var(--accent); }
+  .status { font-size:12px; color:var(--dim); font-family:monospace; }
+  .status b { color:var(--live); }
+  .link-badge { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600;
+                padding:4px 10px; border-radius:20px; border:1px solid var(--edge); background:#13161c; }
+  .ldot { width:10px; height:10px; border-radius:50%; background:var(--dim); transition:background .2s; }
+  .link-badge.down .ldot { background:var(--danger); }
+  .link-badge.ready .ldot { background:var(--accent); }
+  .link-badge.live .ldot { background:var(--live); box-shadow:0 0 10px var(--live); }
+  .toprow { display:flex; gap:10px; flex-wrap:wrap; }
+  .toprow button, .seg-btn { flex:1; min-width:90px; }
+  button { font-family:inherit; font-size:15px; font-weight:600; color:var(--txt);
+           background:var(--panel); border:1px solid var(--edge); border-radius:14px;
+           padding:14px 10px; cursor:pointer; user-select:none; transition:transform .05s, background .1s; }
+  button:active { transform:scale(.96); }
+  .pad-btn { position:relative; touch-action:none; }
+  .pad-btn.held { background:var(--accent2); border-color:var(--accent2); color:#fff;
+                  box-shadow:0 0 18px rgba(59,130,246,.5); }
+  .grid { flex:1; display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; align-content:center; }
+  .cluster { background:#13161c; border:1px solid var(--edge); border-radius:20px; padding:14px;
+             display:flex; flex-direction:column; gap:10px; }
+  .cluster .title { font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:1px;
+                    text-align:center; margin-bottom:2px; }
+  .dpad { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr);
+          gap:8px; aspect-ratio:1; }
+  .dpad .fl { grid-area:1/1; } .dpad .f { grid-area:1/2; } .dpad .fr { grid-area:1/3; }
+  .dpad .l  { grid-area:2/1; }                            .dpad .r  { grid-area:2/3; }
+  .dpad .bl { grid-area:3/1; } .dpad .b { grid-area:3/2; } .dpad .br { grid-area:3/3; }
+  .dpad .c { grid-area:2/2; display:flex; align-items:center;
+             justify-content:center; color:var(--dim); font-size:10px; border:1px dashed var(--edge);
+             border-radius:12px; }
+  .dpad .fl, .dpad .fr, .dpad .bl, .dpad .br { font-size:16px; color:var(--dim); }
+  .dpad .fl.held, .dpad .fr.held, .dpad .bl.held, .dpad .br.held { color:#fff; }
+  .pad-btn { height:100%; min-height:56px; font-size:20px; }
+  .vpair, .hpair { display:flex; gap:10px; }
+  .vpair { flex-direction:column; flex:1; } .hpair { flex:1; }
+  .vpair .pad-btn, .hpair .pad-btn { flex:1; min-height:64px; }
+  .mute { min-width:120px; }
+  .mute.on { background:var(--panel); color:var(--dim); }
+  .mute.off { background:var(--accent); color:#111; border-color:var(--accent); }
+  .connect { background:#14532d; border-color:#166534; color:#dcfce7; }
+  .stop { background:var(--danger); border-color:var(--danger); color:#fff; }
+  .speedsel { display:flex; gap:6px; }
+  .speedsel button { padding:8px; font-size:13px; }
+  .speedsel button.active { background:var(--accent); color:#111; border-color:var(--accent); }
+  a.debug { color:var(--dim); font-size:12px; text-decoration:none; }
+  .voice { background:#4c1d95; border-color:#5b21b6; color:#ede9fe; min-width:110px; }
+  .restart { background:#334155; border-color:#475569; color:#e2e8f0; min-width:80px; }
+  .routines { background:#7c2d12; border-color:#9a3412; color:#ffedd5; min-width:110px; }
+  .routines.recording { background:var(--danger); border-color:var(--danger); color:#fff; animation:pulse 1s infinite; }
+  .rec-row { display:flex; gap:8px; align-items:center; margin:14px 0; }
+  .rec-row input { flex:1; background:#333; color:#eee; border:1px solid #555; padding:8px; border-radius:8px; font-size:15px; }
+  .routine-item { display:flex; align-items:center; gap:8px; padding:8px; border:1px solid var(--edge);
+                  border-radius:10px; margin-bottom:6px; background:#13161c; }
+  .routine-item .rname { flex:1; font-weight:600; }
+  .routine-item .rmeta { color:var(--dim); font-size:12px; }
+  .routine-item button { padding:6px 12px; font-size:14px; }
+  .rplay { background:var(--live); border-color:var(--live); color:#052e16; }
+  .rdel { background:#3a1212; border-color:#7f1d1d; color:#fca5a5; }
+  .voice.live { background:#7c3aed; border-color:#8b5cf6; box-shadow:0 0 16px rgba(124,58,237,.6); }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.7); display:flex;
+              align-items:center; justify-content:center; z-index:50; }
+  .modal { background:var(--panel); border:1px solid var(--edge); border-radius:20px;
+           width:min(560px,92vw); max-height:88vh; overflow-y:auto; padding:18px; }
+  .modal-head { display:flex; justify-content:space-between; align-items:center; }
+  .modal-head h2 { margin:0; font-size:18px; }
+  .modal-close { background:none; border:none; font-size:20px; color:var(--dim); padding:4px 8px; }
+  .mic-state { display:flex; align-items:center; gap:10px; margin:14px 0; font-size:15px; font-weight:600; }
+  .mic-state .dot { width:14px; height:14px; border-radius:50%; background:var(--dim); }
+  .mic-state.armed .dot { background:var(--accent); box-shadow:0 0 10px var(--accent); }
+  .mic-state.active .dot { background:var(--live); box-shadow:0 0 12px var(--live); animation:pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.4;} }
+  .transcript { background:#0d0f13; border:1px solid var(--edge); border-radius:12px; padding:12px;
+                min-height:44px; font-size:16px; color:var(--txt); }
+  .transcript .interim { color:var(--dim); }
+  .voice-controls { display:flex; align-items:center; gap:14px; margin:14px 0; }
+  .voice-start { background:var(--live); border-color:var(--live); color:#052e16; flex:0 0 auto; }
+  .voice-start.stopbtn { background:var(--danger); border-color:var(--danger); color:#fff; }
+  .tts-toggle { font-size:13px; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  .cmd-log { background:#0d0f13; border:1px solid var(--edge); border-radius:12px; padding:10px;
+             height:150px; overflow-y:auto; font-family:monospace; font-size:12px; color:#9ca3af; }
+  .cmd-log .cmd { color:var(--live); } .cmd-log .miss { color:#6b7280; }
+  .cmd-log .heard { color:#60a5fa; }
+  .examples { font-size:12px; color:var(--dim); margin-top:12px; line-height:1.6; }
+  @media (max-width:640px){ .grid{ grid-template-columns:1fr; } h1{font-size:16px;} }
+</style></head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="jcb">JCB</span> Controller</h1>
+    <div style="display:flex; align-items:center; gap:14px;">
+      <div class="link-badge" id="link-badge"><span class="ldot" id="ldot"></span><span id="link-text">checking…</span></div>
+      <div class="status">dir <b id="s-dir">00</b> · snd <b id="s-snd">off</b> · <span id="s-state">idle</span></div>
+    </div>
+  </header>
+
+  <div class="toprow">
+    <button class="connect" id="btn-connect">Start Engine</button>
+    <button class="mute off" id="btn-mute">Sound: ON</button>
+    <button class="voice" id="btn-voice">🎤 Voice</button>
+    <button class="routines" id="btn-routines">🎬 Routines</button>
+    <button class="routines" id="btn-code" onclick="location.href='/code'">🧩 Code</button>
+    <button class="restart" id="btn-restart">↻ APK</button>
+    <button class="restart" id="btn-shutdown" title="Fully stop the tablet app (BLE + server)">⏻ Shut Down</button>
+    <div class="speedsel">
+      <button data-spd="0b" id="spd-slow">Slow</button>
+      <button data-spd="21" class="active" id="spd-norm">Normal</button>
+      <button data-spd="35" id="spd-fast">Fast</button>
+    </div>
+    <button class="stop" id="btn-stop">STOP</button>
+  </div>
+
+  <div class="modal-bg" id="routines-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>🎬 Routines</h2>
+        <button class="modal-close" id="routines-close">✕</button>
+      </div>
+      <div class="rec-row">
+        <input type="text" id="routine-name" placeholder="routine name (e.g. dig)">
+        <button id="rec-start" class="voice-start">● Record</button>
+        <button id="rec-stop" class="voice-start stopbtn" style="display:none;">■ Stop &amp; Save</button>
+      </div>
+      <div id="rec-hint" class="examples">
+        Press <b>Record</b>, then drive the JCB (buttons or voice) to perform the routine,
+        then <b>Stop &amp; Save</b>. Replay it anytime with its Play button — or say
+        <b>"run &lt;name&gt;"</b>. Voice: <b>"record routine dig"</b> … <b>"save routine"</b> … <b>"run dig"</b>.
+      </div>
+      <h3 style="font-size:14px; margin:14px 0 6px;">Saved routines</h3>
+      <div id="routine-list"></div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="voice-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>🎤 Voice Command Center</h2>
+        <button class="modal-close" id="voice-close">✕</button>
+      </div>
+      <div class="mic-state" id="mic-state">
+        <span class="dot" id="mic-dot"></span>
+        <span id="mic-label">Off</span>
+      </div>
+      <div class="transcript" id="transcript">Say <b>"Hi JCB"</b> to start, <b>"Bye JCB"</b> to stop.</div>
+      <div class="voice-controls">
+        <button id="voice-toggle" class="voice-start">Start Listening</button>
+        <label class="tts-toggle"><input type="checkbox" id="tts-check"> Assistant voice</label>
+      </div>
+      <div class="voice-controls">
+        <span class="tts-toggle">Nudge size:</span>
+        <div class="speedsel">
+          <button data-nudge="40" id="nudge-tiny" class="active">Tiny</button>
+          <button data-nudge="70" id="nudge-small">Small</button>
+          <button data-nudge="120" id="nudge-med">Medium</button>
+        </div>
+      </div>
+      <div class="cmd-log" id="cmd-log"></div>
+      <div class="examples">
+        <b>Say "Hi JCB" first (engine cranks = ready).</b> Then:<br>
+        <b>Drive:</b> "forward", "back", "stop", "faster", "slower"<br>
+        <b>Turn the whole vehicle (continuous):</b> "turn right", "turn left", "forward and right"<br>
+        <b>Rotate the body/cab (small nudge):</b> say <u>"body right"</u> / "spin left" — then "bit more", "bit more", "stop"<br>
+        <b>Arm:</b> "arm up", "dig" · <b>Sound:</b> "mute", "sound on" · <b>Sleep:</b> "bye JCB"
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="cluster">
+      <div class="title">Drive (8-way)</div>
+      <div class="dpad">
+        <button class="pad-btn fl" data-btns="forward,left">◤</button>
+        <button class="pad-btn f"  data-btns="forward">▲</button>
+        <button class="pad-btn fr" data-btns="forward,right">◥</button>
+        <button class="pad-btn l"  data-btns="left">◄</button>
+        <div class="c">DRIVE</div>
+        <button class="pad-btn r"  data-btns="right">►</button>
+        <button class="pad-btn bl" data-btns="back,left">◣</button>
+        <button class="pad-btn b"  data-btns="back">▼</button>
+        <button class="pad-btn br" data-btns="back,right">◢</button>
+      </div>
+    </div>
+
+    <div class="cluster">
+      <div class="title">Arm</div>
+      <div class="vpair">
+        <button class="pad-btn" data-btns="armup">Arm ▲</button>
+        <button class="pad-btn" data-btns="armdown">Arm ▼</button>
+      </div>
+    </div>
+
+    <div class="cluster">
+      <div class="title">Body Rotate</div>
+      <div class="vpair">
+        <button class="pad-btn" data-btns="bodyleft">Body ↺</button>
+        <button class="pad-btn" data-btns="bodyright">Body ↻</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="text-align:center;"><a class="debug" href="/code">🧩 code panel</a> &nbsp;·&nbsp; <a class="debug" href="/calibrate">🎯 calibration panel</a> &nbsp;·&nbsp; <a class="debug" href="/debug">advanced / byte panel →</a></div>
+</div>
+
+<script>
+// Surface any load-time JS error to the badge so it's visible (not silent).
+window.onerror = function(msg, src, line){
+  var lt = document.getElementById("link-text");
+  var lb = document.getElementById("link-badge");
+  if (lt) lt.textContent = "JS err L" + line + ": " + msg;
+  if (lb) lb.className = "link-badge down";
+  return false;
+};
+// Self-contained health poller that runs FIRST, independent of everything
+// else, so the badge works even if later code throws.
+(function(){
+  async function poll(){
+    var lb = document.getElementById("link-badge");
+    var lt = document.getElementById("link-text");
+    if (!lb || !lt) return;
+    try{
+      var j = await (await fetch("/health")).json();
+      if(!j.tablet){ lb.className="link-badge down"; lt.textContent="tablet off"; }
+      else if(j.apk_recent){ lb.className="link-badge live"; lt.textContent="APK live"; }
+      else { lb.className="link-badge ready"; lt.textContent="ready"; }
+    }catch(e){ lb.className="link-badge down"; lt.textContent="server?"; }
+  }
+  poll();
+  setInterval(poll, 2000);
+})();
+
+const PREFIX = "0c07e925b5653130";
+const BUTTONS = {
+  forward:  {bit:0x01, group:"drive", keys:["w","W","ArrowUp"]},
+  back:     {bit:0x02, group:"drive", keys:["s","S","ArrowDown"]},
+  left:     {bit:0x04, group:"steer", keys:["a","A","ArrowLeft"]},
+  right:    {bit:0x08, group:"steer", keys:["d","D","ArrowRight"]},
+  armdown:  {bit:0x10, group:"arm",   keys:["k","K"]},
+  armup:    {bit:0x20, group:"arm",   keys:["i","I"]},
+  bodyleft: {bit:0x40, group:"body",  keys:["q","Q"]},
+  bodyright:{bit:0x80, group:"body",  keys:["e","E"]},
+};
+
+let KNOWN_ROUTINES = [];   // populated from /routines, used for voice "run <name>"
+let KNOWN_LOGICS = {};     // name -> blocks, from /logics (code panel), for voice "run <name>"
+let muted = false;         // sound on by default
+let speed = 0x21;          // normal
+const active = new Map();  // btn -> press order
+let pressCounter = 0;
+let lastPayload = null;
+
+function hex2(n){ return (n & 0xff).toString(16).padStart(2,"0"); }
+
+function computeDir() {
+  // within each conflict group, keep the most-recently pressed
+  const byGroup = {};
+  for (const [btn, order] of active) {
+    const g = BUTTONS[btn].group;
+    if (!byGroup[g] || order > byGroup[g].order) byGroup[g] = {btn, order};
+  }
+  let dir = 0;
+  for (const g in byGroup) dir |= BUTTONS[byGroup[g].btn].bit;
+  return dir;
+}
+
+function buildPayload(dir, sound, spd) {
+  let hex = PREFIX + hex2(dir) + hex2(sound) + hex2(spd) + hex2(spd) + "3c00" + "01" + "000000";
+  let x = 0;
+  for (let i=0;i<18;i++) x ^= parseInt(hex.substr(i*2,2),16);
+  x ^= 0xe9;
+  return hex + hex2(x);
+}
+
+let streaming = false;  // whether we are actively holding the JCB in a state
+
+async function pushState() {
+  const dir = computeDir();
+  const sound = muted ? 0x04 : 0x05;
+  const driveActive = (dir & 0x03) !== 0;      // front or back
+  const spd = driveActive ? speed : 0x00;
+
+  document.getElementById("s-dir").textContent = hex2(dir);
+  document.getElementById("s-snd").textContent = muted ? "off" : "on";
+
+  // The JCB latches its last received frame when the broadcast stops, so we
+  // must ALWAYS actively stream the current intended state (even "idle,
+  // silent") rather than going quiet -- otherwise the toy keeps doing the
+  // last thing it was told.
+  const payload = buildPayload(dir, sound, spd);
+  document.getElementById("s-state").textContent =
+    dir === 0 ? (muted ? "idle (silent)" : "idle (engine)") : "driving";
+  if (payload === lastPayload && streaming) return;
+  lastPayload = payload;
+  streaming = true;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"controller",payload})});
+}
+
+function holdOne(btn){ if(!active.has(btn)) active.set(btn, ++pressCounter); }
+function releaseOne(btn){ active.delete(btn); }
+
+// a control may engage several base directions (e.g. a diagonal = forward+left)
+function holdCtrl(btns){ btns.forEach(holdOne); markHeld(); pushState(); }
+function releaseCtrl(btns){ btns.forEach(releaseOne); markHeld(); pushState(); }
+
+function markHeld(){
+  document.querySelectorAll(".pad-btn").forEach(el=>{
+    const btns = el.dataset.btns.split(",");
+    el.classList.toggle("held", btns.every(b=>active.has(b)));
+  });
+}
+
+// pointer (mouse + touch, multi-touch capable) bindings
+document.querySelectorAll(".pad-btn").forEach(el=>{
+  const btns = el.dataset.btns.split(",");
+  el.addEventListener("pointerdown", e=>{ e.preventDefault(); el.setPointerCapture(e.pointerId); holdCtrl(btns); });
+  el.addEventListener("pointerup", e=>{ e.preventDefault(); releaseCtrl(btns); });
+  el.addEventListener("pointercancel", ()=> releaseCtrl(btns));
+  el.addEventListener("pointerleave", e=>{ if(e.pointerType==="mouse" && e.buttons) releaseCtrl(btns); });
+});
+
+// keyboard bindings
+const keyMap = {};
+for (const [btn,def] of Object.entries(BUTTONS)) for (const k of def.keys) keyMap[k]=btn;
+window.addEventListener("keydown", e=>{ if(e.repeat) return; const b=keyMap[e.key]; if(b){ e.preventDefault(); holdCtrl([b]);} if(e.key===" "){e.preventDefault(); stopAll();} });
+window.addEventListener("keyup", e=>{ const b=keyMap[e.key]; if(b){ e.preventDefault(); releaseCtrl([b]);} });
+
+// mute toggle
+const muteBtn = document.getElementById("btn-mute");
+function setMute(m){
+  muted = m;
+  muteBtn.textContent = muted ? "Sound: OFF" : "Sound: ON";
+  muteBtn.className = "mute " + (muted ? "on" : "off");
+  lastPayload = null; // force resend
+  pushState();
+}
+muteBtn.onclick = ()=> setMute(!muted);
+
+// speed
+document.querySelectorAll(".speedsel button").forEach(b=>{
+  b.onclick = ()=>{
+    speed = parseInt(b.dataset.spd,16);
+    document.querySelectorAll(".speedsel button").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");
+    lastPayload = null; pushState();
+  };
+});
+
+// connect / start engine (cranking start = idle with sound)
+document.getElementById("btn-connect").onclick = async ()=>{
+  const payload = buildPayload(0x00, 0x05, 0x00);
+  lastPayload = payload;
+  document.getElementById("s-state").textContent = "engine started";
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"connect",payload})});
+};
+
+// halt movement: send a neutral silent-idle frame so the JCB latches
+// "stopped + silent" (not its last active state), then release the radio.
+async function haltVehicle(){
+  active.clear(); markHeld();
+  const neutral = buildPayload(0x00, 0x04, 0x00);
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"stop-neutral",payload:neutral})});
+  document.getElementById("s-state").textContent = "stopped";
+  setTimeout(()=>{ fetch("/stop",{method:"POST"}); streaming=false; lastPayload=null; }, 500);
+}
+// stopAll also CANCELS any running voice sequence (interrupt).
+function stopAll(){ seqToken++; haltVehicle(); }
+document.getElementById("btn-stop").onclick = stopAll;
+
+// Fully shut down the tablet app: stop BLE, mic, and the server, then the app
+// exits. After this the Bluetooth signal is gone and port 8765 stops answering.
+document.getElementById("btn-shutdown").onclick = async ()=>{
+  if (!confirm("Shut the JCB app down completely?\nBluetooth and the server will stop. You'll need to reopen the app to control the JCB again.")) return;
+  try { if (micOn) fetch("/voice/stop",{method:"POST"}); } catch(e){}
+  try { await fetch("/shutdown",{method:"POST"}); } catch(e){}
+  document.body.innerHTML = "<div style='display:flex;height:100vh;align-items:center;justify-content:center;font:600 20px system-ui;color:#9aa;text-align:center;padding:24px'>JCB app shut down.<br>Bluetooth and server stopped.<br><br>Reopen the JCB app on the tablet to control it again.</div>";
+};
+
+// ---------------- Voice Command Center ----------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog = null, micOn = false, awake = false, speaking = false;
+const micState = document.getElementById("mic-state");
+const micLabel = document.getElementById("mic-label");
+const transcriptEl = document.getElementById("transcript");
+const cmdLog = document.getElementById("cmd-log");
+const ttsCheck = document.getElementById("tts-check");
+
+let voiceLogging = false;
+function vlog(text, cls){
+  const d=document.createElement("div"); if(cls)d.className=cls; d.textContent=text;
+  cmdLog.appendChild(d); cmdLog.scrollTop=cmdLog.scrollHeight;
+  if (voiceLogging) fetch("/voicelog",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({line:text})}).catch(()=>{});
+}
+
+function speak(text){
+  if(!ttsCheck.checked || !window.speechSynthesis) return;
+  speaking = true;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.05; u.pitch = 0.9;
+  u.onend = ()=>{ setTimeout(()=>{ speaking=false; }, 250); };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
+}
+
+function setMicState(s){
+  micState.className = "mic-state " + s;
+  micLabel.textContent = s==="active" ? "Listening — awake" : (s==="armed" ? "Waiting for 'Hi JCB'" : "Off");
+  const vb = document.getElementById("btn-voice");
+  vb.classList.toggle("live", s!=="off");
+}
+
+// latched voice-set: within a conflict group, replace with the new direction
+function voiceSet(btn){
+  const g = BUTTONS[btn].group;
+  for (const b of [...active.keys()]) if (BUTTONS[b].group===g) active.delete(b);
+  active.set(btn, ++pressCounter);
+  markHeld(); pushState();
+}
+function voiceClearGroup(g){ for (const b of [...active.keys()]) if (BUTTONS[b].group===g) active.delete(b); markHeld(); pushState(); }
+
+function setSpeed(v){ speed=v; document.querySelectorAll(".speedsel button").forEach(x=>x.classList.toggle("active", parseInt(x.dataset.spd,16)===v)); lastPayload=null; pushState(); }
+
+function sleepMs(ms){ return new Promise(r=>setTimeout(r,ms)); }
+function rand(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+// Movement-stopped frame with the engine sound ON (dir=0, snd=05) — the "stop"
+// between tilts that keeps the engine running.
+async function greetIdle(){
+  streaming = true; lastPayload = null;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"greet-idle",payload:buildPayload(0x00,0x05,0x00)})});
+}
+// Start a body tilt for `ms` with engine on; the tablet auto-stops after the pulse.
+async function greetTilt(btn, ms){
+  streaming = true; lastPayload = null;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"greet-tilt",payload:buildPayload(BUTTONS[btn].bit,0x05,0x00),pulse_ms:ms})});
+}
+
+// "Hi JCB" acknowledgement — simple: crank the engine up (sound on), let it
+// roar for a moment, then turn the sound off. No body movement.
+let acking = false;
+async function engineAck(){
+  acking = true;
+  setMute(false);                                            // crank up — sound ON
+  await greetIdle();                                         // stream the engine roar
+  await sleepMs(1400);                                       // let it roar
+  setMute(true);                                             // turn the sound OFF
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"greet-end",payload:buildPayload(0x00,0x04,0x00)})});  // silent neutral
+  setTimeout(()=>{ fetch("/stop",{method:"POST"}); streaming=false; lastPayload=null; }, 300);
+  acking = false;
+}
+// Robust "JCB" detector — speech-to-text mangles it badly.
+function jcbLike(t){
+  if (/\bj\w{0,3}\s?[csz]\s?\w?\s?[bpvd]?\b/.test(t)) return true; // j..c..b-ish
+  const toks = ["jcb","jcp","jcv","jcd","jsb","jsp","gcb","jc b","j c b","jaycee",
+    "jay cee","jay see","jay c","jay b","jay p","jay bee","jazzy","jc","jesse",
+    "jeep","jc bee","jc be","jaycb","jaisy","jaisi","chb","gb b","jc p","jc v","g c b",
+    "jb","j b","jbb","jaybee","jaie b","jesse b","jessie","jessy"];
+  return toks.some(x=> t.includes(x));
+}
+
+// PULSE mode for rotation/aim: one short burst per command ("one click"),
+// repeatable with "bit more". lastPulse remembers what to repeat.
+let lastPulse = null;
+let PULSE_MS = 40;   // very light tap by default (tablet auto-stops after this)
+// One-shot nudge: the tablet streams the rotation then auto-neutralizes
+// after PULSE_MS, so it's precise and needs only a single command.
+async function pulse(btn){
+  const dir = BUTTONS[btn].bit;
+  const sound = muted ? 0x04 : 0x05;
+  const payload = buildPayload(dir, sound, 0x00);
+  lastPayload = null; streaming = true;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"nudge",payload,pulse_ms:PULSE_MS})});
+  lastPulse = ()=>pulse(btn);
+}
+
+// ---- Vehicle turn model ----
+let TURN_MS = 450;   // vehicle turn pivot ~90 degrees (calibrated)
+let BODY_MS = 400;   // body tilt duration (tunable)
+// A clean timed move on one direction bit: run it for `ms`, tablet auto-stops.
+async function bodyTilt(btn){
+  const my = ++seqToken;
+  const sound = muted ? 0x04 : 0x05;
+  const payload = buildPayload(BUTTONS[btn].bit, sound, 0x00);
+  lastPayload = null; streaming = true;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"tilt",payload,pulse_ms:BODY_MS})});
+  lastPulse = ()=>bodyTilt(btn);   // "bit more" repeats the tilt
+}
+function currentDrive(){ return active.has("forward") ? "forward" : (active.has("back") ? "back" : null); }
+// "turn"  = pivot ~90 then STOP.   "take" = pivot ~90 then RESUME the drive.
+async function vehicleTurn(steerBtn, mode){
+  const my = ++seqToken;                       // cancels on any new command / stop
+  const resumeDrive = (mode === "take") ? currentDrive() : null;
+  active.clear(); markHeld();                  // halt current drive during the pivot
+  const sound = muted ? 0x04 : 0x05;
+  const payload = buildPayload(BUTTONS[steerBtn].bit, sound, 0x00);
+  lastPayload = null; streaming = true;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"turn",payload,pulse_ms:TURN_MS})});   // tablet auto-stops the pivot
+  await sleepMs(TURN_MS);
+  if (my !== seqToken) return;                 // cancelled (e.g. "stop")
+  if (resumeDrive) voiceSet(resumeDrive);      // resume forward/back
+}
+// "spin" = keep rotating the whole vehicle in place until stop.
+function vehicleSpin(steerBtn){
+  seqToken++;                                  // cancel any pivot maneuver
+  active.clear(); active.set(steerBtn, ++pressCounter); markHeld(); pushState();
+}
+
+let lastCommand = null;   // last repeatable movement command, for "again"
+
+// Decide (pure, NO side effects) what a spoken phrase means. Returns
+// {sig, log, exec} or null. sig is used to de-dupe so we can safely act on
+// fast-arriving interim (partial) speech results without double-firing.
+function decideCommand(t){
+  t = " " + t.toLowerCase().trim() + " ";
+  const has = (...w)=> w.some(x=> t.includes(x));
+  const greet = has("hi","hey","hello","yo","ok ","okay","wake","start listening");
+  const byeJcb = has("bye","by ","by","buy","good bye","goodbye","good by") && jcbLike(t);
+  const sleepCmd = has("stop listening","go to sleep"," sleep","shut down","power down","that's all","thats all","see you","see ya");
+
+  if (!awake) {
+    if (greet && jcbLike(t)) return {sig:"wake", log:"awake — engine ready", exec:()=>{ awake=true; setMicState("active"); engineAck(); }};
+    return null;
+  }
+  if (byeJcb || sleepCmd) return {sig:"sleep", log:"asleep — stopped", exec:()=>{ awake=false; setMicState("armed"); stopAll(); }};
+  // "Hi JCB" again while already awake -> re-acknowledge (crank the engine)
+  if (greet && jcbLike(t)) return {sig:"reack:"+pressCounter, log:"engine ready", exec:()=>engineAck()};
+
+  // ---- Routines by voice ----
+  // "record routine <name>" — everything after "routine" is the name
+  let mRec = t.match(/record (?:routine|a routine|the routine)?\s*([a-z0-9 ]*)/);
+  if (t.includes("record") && (t.includes("routine") || t.includes("record a") || mRec)) {
+    const nm = (mRec && mRec[1] ? mRec[1] : "").trim();
+    return {sig:"rec-start", log:"recording"+(nm?" '"+nm+"'":""), exec:()=>startRecording(nm)};
+  }
+  if (t.includes("save routine") || t.includes("stop recording") || t.includes("save the routine") || t.includes("end routine") || t.includes("done recording")) {
+    return {sig:"rec-stop", log:"saving routine", exec:()=>stopRecording()};
+  }
+  // "run/play/do/execute <name>"
+  let mPlay = t.match(/\b(?:run|play|execute|start|do)\s+(?:the\s+)?(?:routine\s+)?([a-z0-9 ]+)/);
+  if (mPlay) {
+    const nm = mPlay[1].trim();
+    // only treat as routine if that name actually exists (avoid hijacking "do dig" etc.)
+    if (KNOWN_ROUTINES.some(r => nm === r || nm.startsWith(r) || r.startsWith(nm))) {
+      const match = KNOWN_ROUTINES.find(r => nm === r || nm.startsWith(r) || r.startsWith(nm));
+      return {sig:"play:"+match, log:"play routine '"+match+"'", exec:()=>playRoutine(match)};
+    }
+    // then fuzzy-match a saved code-panel logic (tolerant of speech-to-text errors)
+    const lg = bestLogicMatch(nm);
+    if (lg) return {sig:"logic:"+lg, log:"run logic '"+lg+"'", exec:()=>runLogicBlocks(KNOWN_LOGICS[lg])};
+  }
+
+  // "again" / "repeat" -> replay the WHOLE last utterance (e.g. "take right and stop")
+  if (has("again","repeat","do it again","do that again","same again","one more time","once again","same thing","redo")) {
+    return {sig:"again:"+pressCounter, log:"again (replay last)", exec:()=>replayLast(), isAgain:true};
+  }
+  // "bit more" -> repeat the last BODY nudge (micro adjust)
+  if (has("bit more","a bit","little more","little bit"," more","small more"," tiny")) {
+    if (lastPulse) return {sig:"nudge-again:"+(pressCounter), log:"nudge again", exec:()=>lastPulse()};
+  }
+
+  if (has("full stop","stop everything","freeze","emergency","abort")) return {sig:"fullstop", log:"full stop", exec:stopAll};
+  if (has("stop turn","stop turning","straighten","straight ahead")) return {sig:"straighten", log:"straighten", exec:()=>voiceClearGroup("steer")};
+  // "stop" as a whole word only (so "stopping"/"stopped" in a question doesn't halt)
+  if (/\bstop\b/.test(t) || has(" top ","staap","stahp","estop","halt","brake","whoa","hold on"," wait","that's enough","thats enough"," tops","stanp")) {
+    // ABSOLUTE stop: clear EVERYTHING at once and send a single halt frame,
+    // so there's never an in-between state (e.g. forward cleared but steer
+    // still on = spin). stopAll() does the atomic clear + neutral + halt.
+    return {sig:"stop", log:"stop", exec:()=>{ lastPulse=null; stopAll(); }};
+  }
+
+  if (has("mute","sound off","sound of","quiet","silence","shut up","be quiet","no sound")) return {sig:"mute", log:"muted", exec:()=>setMute(true)};
+  if (has("unmute","sound on","sound one","engine on","make noise","let me hear","noise on")) return {sig:"unmute", log:"sound on", exec:()=>setMute(false)};
+  if (has("start engine","crank","start up","start the engine")) return {sig:"crank", log:"engine crank", exec:engineAck};
+
+  // BODY = "body" or "tilt" (incl. "till"/"tild" mishears). Else spin/turn = VEHICLE.
+  const bodyWord = has("body","tilt","till ","tild","tilter","cab","cabin","turret","swivel");
+  const moveCtx = has("take","turn","spin");   // a driving/turn maneuver word
+
+  // "lift" = arm-up ONLY when there's no movement/body context. With "take"/
+  // "turn"/"spin" present, "lift" is a mishear of "left" (e.g. "take a lift").
+  const liftIsArm = has("lift") && !moveCtx && !bodyWord;
+
+  // ARM: require an explicit up/down — bare "arm" waits (so interim "arm" doesn't
+  // fire arm-up before "down" arrives).
+  const armCtx = has("arm","boom","bucket","raise","lower","dig","scoop");
+  if ((armCtx || liftIsArm) && !bodyWord) {
+    if (has("down","lower","dig","big","digg","deg","dick","scoop","boom down","bucket down")) return {sig:"armdown", log:"arm down", exec:()=>voiceSet("armdown"), repeatable:true};
+    if (has("up","raise","boom up","bucket up","upward","rise") || liftIsArm) return {sig:"armup", log:"arm up", exec:()=>voiceSet("armup"), repeatable:true};
+    return null;  // just "arm" with no direction -> wait for up/down
+  }
+
+  const R = has("right","write","rite","ride");
+  // "lift"/"let" count as "left" when in a body or movement context
+  const L = has("left","laughed") || (has("lift","let ") && (bodyWord || moveCtx));
+  const isSpin = has("spin","spinning");
+  const isTurn = has("turn");   // explicit "turn" = pivot + STOP
+
+  // BODY rotation (turret) — requires a body/tilt word. Timed tilt (~BODY_MS) then stop.
+  if (bodyWord && (R || L)) {
+    const bbtn = R ? "bodyright" : "bodyleft", dn = R ? "right":"left";
+    if (isSpin || has("keep")) return {sig:"body-cont-"+bbtn, log:"body spin "+dn, exec:()=>voiceSet(bbtn), repeatable:true};
+    return {sig:"body-tilt-"+bbtn+":"+pressCounter, log:"body tilt "+dn, exec:()=>bodyTilt(bbtn), repeatable:true};
+  }
+
+  // VEHICLE rotation: spin (continuous) / turn (pivot+stop) / take-or-bare (pivot+resume)
+  if (R || L) {
+    const sbtn = R ? "right" : "left", dn = R ? "right" : "left";
+    if (isSpin) return {sig:"spin-"+sbtn, log:"spin "+dn+" (cont)", exec:()=>vehicleSpin(sbtn), repeatable:true};
+    if (isTurn) return {sig:"turn-"+sbtn+":"+pressCounter, log:"turn "+dn+" (pivot+stop)", exec:()=>vehicleTurn(sbtn,"turn"), repeatable:true};
+    // "take right" OR bare "right"/"left" = pivot then RESUME driving (stops if not driving)
+    return {sig:"take-"+sbtn+":"+pressCounter, log:"take "+dn+" (pivot+resume)", exec:()=>vehicleTurn(sbtn,"take"), repeatable:true};
+  }
+
+  // SPEED word (optional, combinable with drive: "forward slow", "back fast")
+  let spd=null, spdName="";
+  if (has("fast","faster","full speed","quicker","quick","speed up")) { spd=0x35; spdName="fast"; }
+  else if (has("slow","slower","crawl","easy","gentle","creep")) { spd=0x0b; spdName="slow"; }
+  else if (has("normal","medium","regular")) { spd=0x21; spdName="normal"; }
+
+  // DRIVE (forward / back). Bare "go" is NOT a trigger (so "go back" = back).
+  let drive=null;
+  if (has("forward","front","fund","fort","for word","fahward","go forward","go straight","go front","straight","ahead","advance","move forward","come forward","come front")) drive="forward";
+  else if (has("back","bag","bak","backward","reverse","back up","retreat","behind","go back")) drive="back";
+
+  if (drive) {
+    const msg = [spdName, drive].filter(Boolean).join(" ");
+    return {sig:"drive:"+drive+":"+(spd||""), log:msg,
+      exec:()=>{ if(spd!=null) setSpeed(spd); voiceSet(drive); }, repeatable:true};
+  }
+  if (spd != null) return {sig:"speed:"+spd, log:spdName+" speed", exec:()=>setSpeed(spd)};
+
+  // Bare logic name (no "run" needed): if what was said strongly matches a saved
+  // logic, run it. High threshold so normal commands don't trigger a logic.
+  const bareLogic = bestLogicMatch(t, 0.72);
+  if (bareLogic) return {sig:"logic:"+bareLogic, log:"run logic '"+bareLogic+"'", exec:()=>runLogicBlocks(KNOWN_LOGICS[bareLogic])};
+
+  return null;  // no match
+}
+
+// Stream processor: treat speech as a flowing sequence of commands. We only
+// look at the NEW words since the last command fired, so you can chain
+// commands in one breath ("forward ... turn right ... stop ... forward")
+// without an old word (like "stop") sticking around and dominating.
+let consumedWords = 0;
+let lastTailSig = null;
+// "again" replays the whole last utterance (its commands, with their timing).
+let utterStartMs = 0;      // when the current utterance's first command fired
+let utterCmds = [];        // [{t, exec}] captured during the current utterance
+let utterHadAgain = false; // don't overwrite lastUtterance with an "again" utterance
+let lastUtterance = [];    // saved commands of the last real utterance
+function replayLast(){
+  // If "again" is said within the same breath as a command
+  // ("take left and stop again"), replay THIS utterance's commands so far;
+  // otherwise (a standalone "again") replay the previous utterance.
+  const src = utterCmds.length ? utterCmds.slice() : lastUtterance;
+  if (!src.length) { vlog("nothing to repeat","miss"); return; }
+  vlog("↻ replaying "+src.length+" step(s)","cmd");
+  src.forEach(c => setTimeout(()=>c.exec(), c.t));
+}
+function processStream(full, isFinal){
+  const words = full.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length < consumedWords) { consumedWords = 0; lastTailSig = null; } // transcript revised/reset
+  const tail = words.slice(consumedWords).join(" ");
+  if (tail) {
+    const r = decideCommand(tail);
+    if (r && r.sig !== lastTailSig) {
+      lastTailSig = r.sig;
+      vlog("✓ " + tail + "  → " + r.log, "cmd");
+      seqToken++;   // a new spoken command interrupts any running sequence
+      r.exec();
+      if (r.isAgain) {
+        utterHadAgain = true;   // this utterance is a replay, don't re-save it
+      } else {
+        if (utterCmds.length === 0) utterStartMs = Date.now();
+        utterCmds.push({t: Date.now() - utterStartMs, exec: r.exec});
+        if (r.repeatable) lastCommand = r;
+      }
+      if (ttsCheck.checked && r.log) speak(r.log);
+      consumedWords = words.length;   // everything up to now is handled
+      lastTailSig = null;             // ready for the next command in the flow
+    }
+  }
+  if (isFinal) {
+    // save this utterance's real commands for a later standalone "again"
+    if (utterCmds.length) lastUtterance = utterCmds.slice();
+    utterCmds = []; utterHadAgain = false;
+    consumedWords = 0; lastTailSig = null;
+  }
+}
+
+// ---------------- Command sequencer (durations / counts / sequences) --------
+const NUM_WORDS = {zero:0,one:1,won:1,two:2,to:2,too:2,three:3,tree:3,four:4,
+  five:5,six:6,seven:7,eight:8,ate:8,nine:9,ten:10,eleven:11,twelve:12,
+  a:1,an:1,couple:2,few:3,once:1,twice:2,thrice:3};
+function parseNumber(s){
+  s = (s||"").trim();
+  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (s in NUM_WORDS) return NUM_WORDS[s];
+  return null;
+}
+function extractDuration(t){  // "for N second(s)" / "N second(s)" -> secs, capped 30
+  const m = t.match(/(?:for\s+)?(\d+(?:\.\d+)?|[a-z]+)\s*(?:seconds?|secs?)\b/);
+  if (!m) return null;
+  const n = parseNumber(m[1]);
+  if (n == null) return null;
+  return Math.min(30, Math.max(0.2, n));
+}
+function extractRepeat(t){  // "N time(s)" / twice / thrice -> count, capped 20
+  if (/\btwice\b/.test(t)) return 2;
+  if (/\bthrice\b/.test(t)) return 3;
+  const m = t.match(/(\d+|[a-z]+)\s*times?\b/);
+  if (!m) return null;
+  const n = parseNumber(m[1]);
+  return n == null ? null : Math.min(20, Math.max(1, Math.round(n)));
+}
+// A phrase is a "script" if it has a duration, a count, or an explicit sequence.
+function looksScripted(t){
+  return /\b(seconds?|secs?|times?|twice|thrice|then|after that)\b/.test(t.toLowerCase());
+}
+function splitSteps(t){
+  return t.toLowerCase()
+    .replace(/\band then\b/g," | ").replace(/\bafter that\b/g," | ")
+    .replace(/\bthen\b/g," | ").replace(/\band\b/g," | ").replace(/,/g," | ")
+    .split("|").map(s=>s.trim()).filter(Boolean);
+}
+function parseStep(seg){
+  const t = " " + seg.toLowerCase().trim() + " ";
+  const has = (...w)=> w.some(x=> t.includes(x));
+  const dur = extractDuration(t);
+  const rep = extractRepeat(t);
+  if (has("stop","halt","freeze","hold")) return {type:"stop"};
+  if (has("mute","sound off","quiet","silence")) return {type:"sound", mute:true};
+  if (has("unmute","sound on","engine on")) return {type:"sound", mute:false};
+
+  let spd = null;
+  if (has("fast","faster","full speed")) spd=0x35;
+  else if (has("slow","slower","creep","gentle")) spd=0x0b;
+  else if (has("normal","medium","regular")) spd=0x21;
+
+  const bodyWord = has("body","cab","turret","swivel","spin","rotate","swing");
+
+  // ARM priority (so "lift the arm" is arm-up, not "left")
+  const armCtx = has("arm","boom","bucket","raise","lower","dig","scoop");
+  if ((armCtx || has("lift")) && !bodyWord) {
+    if (has("down","lower","dig","big","scoop")) return {type:"move", bits:0x10, speed:0x00, durationSec: dur||1, label:"arm down"};
+    return {type:"move", bits:0x20, speed:0x00, durationSec: dur||1, label:"arm up"};
+  }
+
+  const R = has("right","write","rite");
+  const L = has("left","laughed") || (has("lift") && bodyWord);
+
+  if (bodyWord && R) return {type:"body", btn:"bodyright", repeat: rep||1};
+  if (bodyWord && L) return {type:"body", btn:"bodyleft", repeat: rep||1};
+
+  let bits=0, parts=[];
+  if (has("forward","front","straight","ahead","advance","go forward","go straight")) { bits|=0x01; parts.push("forward"); }
+  else if (has("back","reverse","backward")) { bits|=0x02; parts.push("back"); }
+  if (R) { bits|=0x08; parts.push("right"); }
+  else if (L) { bits|=0x04; parts.push("left"); }
+  if (bits) {
+    const driveSpd = (bits & 0x03) ? (spd!=null?spd:speed) : 0x00; // turns need speed 0
+    return {type:"move", bits, speed:driveSpd, durationSec: dur||1, label:parts.join("+")};
+  }
+  if (spd != null) return {type:"speed", speed:spd};
+  return {type:"noop", raw:seg};
+}
+
+async function sendTimed(bits, spd, durationSec){
+  const sound = muted ? 0x04 : 0x05;
+  const payload = buildPayload(bits, sound, spd);
+  lastPayload = null; streaming = true;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:"seq",payload,pulse_ms:Math.round(durationSec*1000)})});
+}
+
+let seqToken = 0;
+async function runSequence(steps){
+  const my = ++seqToken;  // cancels any prior sequence and marks this one
+  for (const step of steps){
+    if (my !== seqToken) return;   // interrupted
+    await execStep(step, my);
+    if (my !== seqToken) return;
+  }
+  document.getElementById("s-state").textContent = "sequence done";
+}
+async function execStep(step, my){
+  if (step.type === "stop") { haltVehicle(); return; }
+  if (step.type === "sound") { setMute(step.mute); return; }
+  if (step.type === "speed") { setSpeed(step.speed); return; }
+  if (step.type === "body") {
+    for (let i=0; i<step.repeat; i++){
+      if (my !== seqToken) return;
+      vlog("   · nudge "+step.btn.replace("body","")+" ("+(i+1)+"/"+step.repeat+")");
+      await pulse(step.btn);
+      await sleepMs(PULSE_MS + 200);
+    }
+    return;
+  }
+  if (step.type === "move") {
+    vlog("   · "+step.label+" for "+step.durationSec+"s");
+    await sendTimed(step.bits, step.speed, step.durationSec);
+    await sleepMs(step.durationSec * 1000);  // tablet auto-stops via pulse_ms
+    return;
+  }
+}
+
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+let nativeVoice = false;      // true when using the app's native SpeechRecognizer
+let nativePollTimer = null;
+let lastPartial = "";
+
+// Shared transcript handler (used by BOTH native voice and Web Speech).
+function onTranscript(finalT, interim){
+  if (speaking || acking) return;
+  const full = (finalT + " " + interim).trim();
+  const isFinal = finalT.trim().length > 0;
+  transcriptEl.innerHTML = (finalT?("<b>"+finalT+"</b> "):"") + "<span class='interim'>"+interim+"</span>";
+  if (!full) return;
+  if (isFinal) vlog('🗣 heard: "' + finalT.trim() + '"', "heard");
+  if (awake && looksScripted(full)) {
+    if (isFinal) {
+      const steps = splitSteps(full).map(parseStep).filter(s=>s.type!=="noop");
+      if (steps.length) { vlog("▶ sequence: " + full, "cmd"); runSequence(steps); }
+      consumedWords = 0; lastTailSig = null;
+    }
+    return;
+  }
+  processStream(full, isFinal);
+}
+
+async function startRecog(){
+  micOn = true; awake = false;
+  setMicState("armed");
+  document.getElementById("voice-toggle").textContent = "Stop Listening";
+  document.getElementById("voice-toggle").classList.add("stopbtn");
+  // Voice session logging disabled (no log files written on the tablet).
+  voiceLogging = false;
+
+  // Prefer the native Android recognizer (better, beep-muted, no single-shot gaps).
+  try {
+    const j = await (await fetch("/voice/start",{method:"POST"})).json();
+    if (j && j.native) {
+      nativeVoice = true; lastPartial = "";
+      vlog("🎙️ native voice on");
+      pollNative();
+      return;
+    }
+  } catch(e){}
+
+  startWebSpeech();
+}
+
+// Browser Web Speech API (desktop Chrome, or Android fallback when the native
+// on-device recognizer isn't usable).
+function startWebSpeech(){
+  nativeVoice = false;
+  if(!SR){ transcriptEl.innerHTML = "<b>Speech recognition not available here.</b>"; return; }
+  recog = new SR();
+  recog.continuous = !IS_ANDROID; recog.interimResults = true; recog.lang = "en-US";
+  recog.onresult = (e)=>{
+    let interim="", finalT="";
+    for (let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i];
+      if (r.isFinal) finalT += r[0].transcript; else interim += r[0].transcript;
+    }
+    onTranscript(finalT, interim);
+  };
+  recog.onend = ()=>{ if(micOn && !nativeVoice){ setTimeout(()=>{ if(micOn){ try{recog.start();}catch(_){} } }, IS_ANDROID?150:0); } };
+  recog.onerror = (e)=>{ if(e.error!=="no-speech" && e.error!=="aborted") vlog("[mic error: "+e.error+"]", "miss"); };
+  try{recog.start();}catch(_){}
+}
+
+// Poll the app for native transcripts and feed them through the same handler.
+function pollNative(){
+  if (!micOn || !nativeVoice) return;
+  fetch("/voice/poll").then(r=>r.json()).then(events=>{
+    for (const ev of events){
+      if (ev.kind === "fallback"){
+        vlog("native voice unavailable → using browser voice", "miss");
+        nativeVoice = false;
+        if (nativePollTimer){ clearTimeout(nativePollTimer); nativePollTimer=null; }
+        startWebSpeech();
+        return;
+      }
+      if (ev.kind === "info"){ vlog(ev.text); }
+      else if (ev.kind === "partial"){ lastPartial = ev.text; onTranscript("", ev.text); }
+      else { onTranscript(ev.text, ""); lastPartial = ""; }
+    }
+  }).catch(()=>{}).finally(()=>{ if(micOn && nativeVoice) nativePollTimer = setTimeout(pollNative, 90); });
+}
+
+function stopRecog(){
+  micOn = false; awake = false;
+  if (nativeVoice) { fetch("/voice/stop",{method:"POST"}).catch(()=>{}); nativeVoice=false; }
+  if (nativePollTimer) { clearTimeout(nativePollTimer); nativePollTimer=null; }
+  if (recog) { try{recog.stop();}catch(_){} }
+  setMicState("off");
+  stopAll();
+  document.getElementById("voice-toggle").textContent = "Start Listening";
+  document.getElementById("voice-toggle").classList.remove("stopbtn");
+  if (voiceLogging) {
+    fetch("/voicelog/stop",{method:"POST"}).then(r=>r.json()).then(j=>{ if (j.path) vlog("📝 saved log: " + j.path); }).catch(()=>{});
+    voiceLogging = false;
+  }
+}
+
+document.querySelectorAll("[data-nudge]").forEach(b=>{
+  b.onclick = ()=>{
+    PULSE_MS = parseInt(b.dataset.nudge,10);
+    document.querySelectorAll("[data-nudge]").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");
+  };
+});
+// ---- APK / tablet health badge ----
+const linkBadge = document.getElementById("link-badge");
+const linkText = document.getElementById("link-text");
+async function pollHealth(){
+  try{
+    const j = await (await fetch("/health")).json();
+    if(!j.tablet){ linkBadge.className="link-badge down"; linkText.textContent="tablet off"; }
+    else if(j.apk_recent){ linkBadge.className="link-badge live"; linkText.textContent="APK live"; }
+    else { linkBadge.className="link-badge ready"; linkText.textContent="ready"; }
+  }catch(e){ linkBadge.className="link-badge down"; linkText.textContent="server?"; }
+}
+pollHealth();
+setInterval(pollHealth, 2000);
+refreshRoutines();  // populate KNOWN_ROUTINES for voice "run <name>"
+refreshLogics();    // populate KNOWN_LOGICS for voice "run <name>"
+
+// ---- Code-panel logics: load, fuzzy-match by voice, and replay ----
+let _logicNamesKey = "";
+async function refreshLogics(){
+  try{
+    const j = await (await fetch("/logics")).json();
+    KNOWN_LOGICS = j.logics || {};
+    // If the set of names changed while listening, restart native voice so the
+    // recognizer's grammar picks up the new logic name(s).
+    const key = Object.keys(KNOWN_LOGICS).sort().join("|");
+    if(_logicNamesKey && key !== _logicNamesKey && micOn && nativeVoice){
+      try{ await fetch("/voice/stop",{method:"POST"}); await fetch("/voice/start",{method:"POST"}); }catch(e){}
+      vlog("↻ voice vocabulary updated with saved logics");
+    }
+    _logicNamesKey = key;
+  }catch(e){}
+}
+setInterval(refreshLogics, 5000);   // pick up logics saved in the code panel
+
+// Character-based fuzzy match (Dice bigram similarity) so a misheard name still
+// maps to the right saved logic. Also honors substring/prefix overlaps.
+function normName(s){ return (s||"").toLowerCase().replace(/[^a-z0-9]/g,""); }
+function diceSim(a, b){
+  a = normName(a); b = normName(b);
+  if(!a.length || !b.length) return 0;
+  if(a === b) return 1;
+  if(a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+  const map = {}; for(let i=0;i<a.length-1;i++){ const g=a.substr(i,2); map[g]=(map[g]||0)+1; }
+  let inter = 0, total = (a.length-1)+(b.length-1);
+  for(let i=0;i<b.length-1;i++){ const g=b.substr(i,2); if(map[g]>0){ inter++; map[g]--; } }
+  return (2*inter)/total;
+}
+function bestLogicMatch(spoken, thr){
+  thr = (thr === undefined) ? 0.5 : thr;
+  const names = Object.keys(KNOWN_LOGICS); let best=null, score=0;
+  const a = normName(spoken);
+  for(const nm of names){
+    const b = normName(nm);
+    let s = diceSim(a, b);
+    if(a && b && (a.includes(b) || b.includes(a))) s = Math.max(s, 0.82);  // strong overlap
+    if(s > score){ score = s; best = nm; }
+  }
+  return score >= thr ? best : null;
+}
+// Replay a saved logic's blocks (same model as the code panel).
+const CODE_SPD = { forward:0x21, back:0x21 };
+async function sendCode(p){ streaming=true; lastPayload=null;
+  await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"code",payload:p})}); }
+async function runLogicBlocks(blocks){
+  if(!blocks || !blocks.length) return;
+  const my = ++seqToken;                 // a "stop" (which bumps seqToken) cancels it
+  let snd = 0x04; const stack=[]; let i=0, guard=0;
+  while(i < blocks.length){
+    if(my !== seqToken) break;
+    if(++guard > 20000) break;
+    const b = blocks[i];
+    if(b.type==="repeat"){ stack.push({start:i, left:Math.max(1,b.n||1), forever:false}); i++; continue; }
+    if(b.type==="forever"){ stack.push({start:i, forever:true}); i++; continue; }
+    if(b.type==="endloop"){
+      const top=stack[stack.length-1];
+      if(!top){ i++; continue; }
+      if(top.forever){ await sleepMs(10); i=top.start+1; continue; }
+      top.left--; if(top.left>0){ i=top.start+1; continue; } stack.pop(); i++; continue;
+    }
+    if(b.type==="together"){
+      let dep=0, end=blocks.length;
+      for(let k=i+1;k<blocks.length;k++){ const tk=blocks[k].type; if(tk==="together")dep++; else if(tk==="endtogether"){ if(!dep){end=k;break;} dep--; } }
+      const moves=[];
+      for(let k=i+1;k<end;k++){ const bb=blocks[k];
+        if(bb.type==="soundon") snd=0x05; else if(bb.type==="soundoff") snd=0x04;
+        else { const btn=BUTTONS[bb.type]; if(btn) moves.push({bit:btn.bit, spd:CODE_SPD[bb.type]||0, ms:bb.ms||300}); } }
+      if(moves.length){
+        const times=[...new Set(moves.map(m=>m.ms))].sort((a,b)=>a-b); let prev=0;
+        for(const ft of times){ if(my!==seqToken) break;
+          let dir=0, spd=0; for(const m of moves){ if(m.ms>prev){ dir|=m.bit; if(m.spd) spd=m.spd; } }
+          await sendCode(buildPayload(dir,snd,spd)); await sleepMs(ft-prev); prev=ft; }
+        await sendCode(buildPayload(0x00,snd,0x00)); await sleepMs(120);
+      }
+      i=end+1; continue;
+    }
+    if(b.type==="endtogether"){ i++; continue; }
+    if(b.type==="soundon"){ snd=0x05; await sendCode(buildPayload(0x00,snd,0x00)); await sleepMs(120); i++; continue; }
+    if(b.type==="soundoff"){ snd=0x04; await sendCode(buildPayload(0x00,snd,0x00)); await sleepMs(120); i++; continue; }
+    if(b.type==="wait"){ await sleepMs(b.ms||0); i++; continue; }
+    if(b.type==="stop"){ await sendCode(buildPayload(0x00,0x04,0x00)); await sleepMs(150); i++; continue; }
+    const btn = BUTTONS[b.type]; if(!btn){ i++; continue; }
+    const spd = CODE_SPD[b.type] || 0x00; const ms = b.ms || 300;
+    await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name:"code",payload:buildPayload(btn.bit,snd,spd),pulse_ms:ms})});
+    await sleepMs(ms + 120); i++;
+  }
+  if(my === seqToken){ await sendCode(buildPayload(0x00,0x04,0x00)); setTimeout(()=>fetch("/stop",{method:"POST"}), 200); }
+}
+
+document.getElementById("btn-restart").onclick = async ()=>{
+  linkText.textContent = "restarting…"; linkBadge.className="link-badge";
+  try{
+    const j = await (await fetch("/restart_apk",{method:"POST"})).json();
+    linkText.textContent = j.ok ? "APK restarted" : "restart failed";
+  }catch(e){ linkText.textContent = "restart failed"; }
+  setTimeout(pollHealth, 500);
+};
+
+// ---- Routines (record / play) ----
+let recording = false;
+async function refreshRoutines(){
+  try{
+    const j = await (await fetch("/routines")).json();
+    KNOWN_ROUTINES = j.names.slice();
+    const list = document.getElementById("routine-list");
+    list.innerHTML = j.names.length ? "" : "<div class='examples'>No routines yet.</div>";
+    j.names.forEach(n=>{
+      const div = document.createElement("div");
+      div.className = "routine-item";
+      div.innerHTML = `<span class="rname">${n}</span><span class="rmeta">${j.counts[n]} steps</span>
+        <button class="rplay">▶ Play</button><button class="rdel">🗑</button>`;
+      div.querySelector(".rplay").onclick = ()=>playRoutine(n);
+      div.querySelector(".rdel").onclick = async ()=>{
+        await fetch("/routine/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n})});
+        refreshRoutines();
+      };
+      list.appendChild(div);
+    });
+  }catch(e){}
+}
+async function startRecording(name){
+  await fetch("/routine/start",{method:"POST"});
+  recording = true;
+  document.getElementById("btn-routines").classList.add("recording");
+  document.getElementById("rec-start").style.display="none";
+  document.getElementById("rec-stop").style.display="";
+  if(name) document.getElementById("routine-name").value = name;
+  vlog("● recording routine…");
+}
+async function stopRecording(){
+  const name = (document.getElementById("routine-name").value || "").trim();
+  const j = await (await fetch("/routine/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})})).json();
+  recording = false;
+  document.getElementById("btn-routines").classList.remove("recording");
+  document.getElementById("rec-start").style.display="";
+  document.getElementById("rec-stop").style.display="none";
+  if(j.ok) vlog("■ saved routine '"+j.name+"' ("+j.events+" steps)","cmd");
+  else vlog("routine save failed: "+(j.error||"?"),"miss");
+  refreshRoutines();
+}
+async function playRoutine(name){
+  seqToken++;  // cancel any sequence first
+  const j = await (await fetch("/routine/play",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})})).json();
+  vlog(j.ok ? ("🎬 playing '"+name+"' ("+j.events+" steps)") : ("routine '"+name+"' not found"), j.ok?"cmd":"miss");
+}
+document.getElementById("rec-start").onclick = ()=>startRecording();
+document.getElementById("rec-stop").onclick = ()=>stopRecording();
+document.getElementById("btn-routines").onclick = ()=>{ refreshRoutines(); document.getElementById("routines-modal").style.display="flex"; };
+document.getElementById("routines-close").onclick = ()=>{ document.getElementById("routines-modal").style.display="none"; };
+
+document.getElementById("btn-voice").onclick = ()=>{ document.getElementById("voice-modal").style.display="flex"; };
+document.getElementById("voice-close").onclick = ()=>{ document.getElementById("voice-modal").style.display="none"; };
+document.getElementById("voice-toggle").onclick = ()=>{ micOn ? stopRecog() : startRecog(); };
+</script>
+</body></html>

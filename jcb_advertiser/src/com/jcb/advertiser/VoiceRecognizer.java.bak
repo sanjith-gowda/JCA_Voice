@@ -1,0 +1,215 @@
+package com.jcb.advertiser;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+/**
+ * Continuous native speech recognition. Restarts itself after each phrase for a
+ * continuous feel, mutes the recognition beep, and pushes partial/final
+ * transcripts into a queue the web page polls. This replaces the browser's Web
+ * Speech API (which on Android is single-shot, beepy, and cloud-only).
+ */
+public class VoiceRecognizer {
+    private static final String TAG = "JcbVoice";
+    private final Context ctx;
+    private final Handler main;
+    private final AudioManager audio;
+    private SpeechRecognizer sr;
+    private Intent intent;
+    private volatile boolean active = false;
+    private boolean muted = false;
+    private boolean onDevice = false;       // using the on-device (SODA) engine
+    private boolean downloadAsked = false;  // triggered the model download already
+    private int errCount = 0;               // consecutive errors with no result
+    private int busyCount = 0;              // consecutive RECOGNIZER_BUSY errors
+
+    // The real on-device recognizer on this device (Android System Intelligence).
+    private static final ComponentName AIAI = new ComponentName(
+            "com.google.android.as",
+            "com.google.android.apps.miphone.aiai.app.AiAiSpeechRecognitionService");
+
+    public final ConcurrentLinkedQueue<String> queue = new ConcurrentLinkedQueue<>();
+    // Non-draining timestamped event history for diagnostics (read via /voice/history).
+    public final java.util.List<String> history = java.util.Collections.synchronizedList(new ArrayList<String>());
+    private void hist(String s) { history.add(now() + " " + s); while (history.size() > 250) history.remove(0); }
+
+    public VoiceRecognizer(Context ctx) {
+        this.ctx = ctx;
+        this.main = new Handler(Looper.getMainLooper());
+        this.audio = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+    }
+
+    public void start() { main.post(new Runnable() { public void run() {
+        active = true; errCount = 0; busyCount = 0;
+        muteBeep(true);
+        // Always start from a fresh recognizer so a stale service session can't
+        // leave us stuck in ERROR_RECOGNIZER_BUSY.
+        recreate();
+        ensure();
+        listen();
+    }}); }
+
+    public void stop() { main.post(new Runnable() { public void run() {
+        active = false;
+        recreate();
+        muteBeep(false);
+    }}); }
+
+    /** Fully tear down the recognizer so the service releases its session. */
+    private void recreate() {
+        if (sr != null) {
+            try { sr.cancel(); } catch (Exception e) {}
+            try { sr.destroy(); } catch (Exception e) {}
+            sr = null;
+            hist("destroy");
+        }
+    }
+
+    private void buildIntent() {
+        intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.getPackageName());
+        intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice);
+        // NOTE: deliberately NO custom silence-length extras. On this device's SODA
+        // engine they caused it to endpoint early and return empty (NO_MATCH). The
+        // engine defaults transcribe correctly.
+    }
+
+    private void ensure() {
+        if (sr != null) return;
+        // The system DEFAULT recognizer on this tablet is a dud (GoogleTTS) that
+        // fires no callbacks. Use the real on-device engine explicitly.
+        boolean odAvail = false;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) odAvail = SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx);
+        } catch (Throwable t) {}
+        Log.i(TAG, "onDeviceAvailable=" + odAvail + " sdk=" + Build.VERSION.SDK_INT);
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && odAvail) {
+                sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx);
+                onDevice = true;
+            } else {
+                // Point at Android System Intelligence directly, skipping the dud default.
+                sr = SpeechRecognizer.createSpeechRecognizer(ctx, AIAI);
+                onDevice = true;
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "create on-device failed, using default", t);
+            sr = SpeechRecognizer.createSpeechRecognizer(ctx);
+            onDevice = false;
+        }
+        buildIntent();
+        sr.setRecognitionListener(new RecognitionListener() {
+            public void onReadyForSpeech(Bundle b) { Log.i(TAG, "ready @" + now()); hist("READY"); }
+            public void onBeginningOfSpeech() { Log.i(TAG, "speech begin @" + now()); hist("BEGIN"); }
+            public void onRmsChanged(float r) {}
+            public void onBufferReceived(byte[] b) {}
+            public void onEndOfSpeech() { Log.i(TAG, "speech end @" + now()); hist("END"); }
+            public void onError(int err) {
+                Log.w(TAG, "onError " + err + " onDevice=" + onDevice);
+                hist("ERROR " + err);
+                // Language pack not installed -> ask the system to download it, once.
+                if (err == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    triggerDownload();
+                    if (active) restart(1500);
+                    return;
+                }
+                // RECOGNIZER_BUSY / CLIENT: the service still holds a session. Tear the
+                // recognizer down completely and rebuild after a growing backoff so the
+                // service has time to release. Never give up on this one.
+                if (err == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || err == SpeechRecognizer.ERROR_CLIENT) {
+                    busyCount++;
+                    recreate();
+                    int backoff = Math.min(300 + busyCount * 300, 2000);
+                    if (active) restart(backoff);
+                    return;
+                }
+                busyCount = 0;
+                // no-speech/timeout on a pause is normal; don't count those as failures
+                if (err != SpeechRecognizer.ERROR_NO_MATCH && err != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    errCount++;
+                    if (errCount >= 8) {
+                        Log.w(TAG, "native voice unavailable -> telling page to fall back");
+                        push("fallback", "native unavailable");
+                        active = false; return;   // stop; page switches to Web Speech
+                    }
+                }
+                if (active) restart(150);
+            }
+            public void onResults(Bundle b) {
+                errCount = 0; busyCount = 0;
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                Log.i(TAG, "FINAL @" + now() + " = " + (r != null && !r.isEmpty() ? r.get(0) : "(none)"));
+                hist("FINAL=" + (r != null && !r.isEmpty() ? r.get(0) : "(none)"));
+                if (r != null && !r.isEmpty()) push("final", r.get(0));
+                // Session ended; wait briefly before relistening so the service settles
+                // (relistening too fast re-triggers ERROR_RECOGNIZER_BUSY).
+                if (active) restart(250);
+            }
+            public void onPartialResults(Bundle b) {
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (r != null && !r.isEmpty()) { Log.i(TAG, "PARTIAL @" + now() + " = " + r.get(0)); hist("PARTIAL=" + r.get(0)); push("partial", r.get(0)); }
+            }
+            public void onEvent(int t, Bundle b) {}
+        });
+    }
+
+    /** Ask the system to download the on-device (SODA) English model. API 33+. */
+    private void triggerDownload() {
+        if (downloadAsked) { push("info", "downloading english voice model…"); return; }
+        downloadAsked = true;
+        push("info", "downloading english voice model — one moment…");
+        Log.i(TAG, "triggerModelDownload");
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && sr != null) sr.triggerModelDownload(intent);
+        } catch (Throwable t) { Log.e(TAG, "triggerModelDownload failed", t); }
+    }
+
+    private void listen() {
+        if (sr != null && active) {
+            Log.i(TAG, "startListening @" + now()); hist("startListening");
+            try { sr.startListening(intent); } catch (Exception e) { Log.e(TAG, "listen", e); }
+        }
+    }
+
+    private void restart(int delayMs) {
+        main.postDelayed(new Runnable() { public void run() {
+            if (!active) return;
+            ensure();      // rebuilds the recognizer if it was destroyed on a busy error
+            listen();
+        }}, delayMs);
+    }
+
+    private static long t0 = System.currentTimeMillis();
+    private static long now() { return System.currentTimeMillis() - t0; }
+
+    private void push(String kind, String text) {
+        queue.add(kind + "|" + text);
+        while (queue.size() > 60) queue.poll();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void muteBeep(boolean mute) {
+        if (mute == muted) return;
+        muted = mute;
+        try {
+            int[] streams = {AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION};
+            for (int s : streams) audio.setStreamMute(s, mute);
+        } catch (Exception e) {}
+    }
+}

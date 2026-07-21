@@ -1,0 +1,236 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>JCB Code</title>
+<style>
+  :root{ --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a; --ink:#e8eaed; --dim:#9aa; --accent:#5b8cff; --go:#2ea043; --danger:#e5534b; --warn:#d29922; }
+  *{ box-sizing:border-box; } html,body{ margin:0; }
+  body{ background:var(--bg); color:var(--ink); font:15px/1.4 system-ui,-apple-system,sans-serif; padding:14px; }
+  header{ display:flex; align-items:center; gap:14px; margin-bottom:12px; flex-wrap:wrap; }
+  h1{ font-size:20px; margin:0; } h1 .c{ color:var(--accent); }
+  a.back{ color:var(--dim); text-decoration:none; border:1px solid var(--line); padding:6px 10px; border-radius:8px; }
+  .status{ color:var(--dim); font-size:13px; }
+  .wrap{ display:grid; grid-template-columns: 220px 1fr; gap:14px; align-items:start; }
+  @media(max-width:760px){ .wrap{ grid-template-columns:1fr; } }
+  .card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .card h2{ font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); margin:0 0 10px; }
+  .palette{ display:flex; flex-direction:column; gap:8px; }
+  .palette button{ text-align:left; background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:9px; padding:10px 12px; font-size:14px; cursor:pointer; }
+  .palette button:active{ transform:scale(.98); }
+  .pal-move{ border-left:3px solid var(--accent); } .pal-arm{ border-left:3px solid var(--warn); }
+  .pal-body{ border-left:3px solid #a371f7; } .pal-sound{ border-left:3px solid #3fb950; } .pal-flow{ border-left:3px solid var(--dim); }
+  .pal-loop{ border-left:3px solid #f0883e; } .blk.loop{ background:#241d16; }
+  .pal-combo{ border-left:3px solid #56d4dd; } .blk.combo{ background:#14232a; }
+  .prog{ min-height:120px; display:flex; flex-direction:column; gap:8px; }
+  .blk{ display:flex; align-items:center; gap:8px; background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
+  .blk.dragging{ opacity:.5; } .blk .grip{ cursor:grab; color:var(--dim); font-size:18px; user-select:none; }
+  .blk .lbl{ flex:1; font-size:14px; } .blk input{ width:78px; background:#0f1319; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:6px; font-size:13px; }
+  .blk .unit{ color:var(--dim); font-size:12px; }
+  .blk .mv, .blk .del{ background:none; border:1px solid var(--line); color:var(--dim); border-radius:6px; padding:4px 8px; cursor:pointer; }
+  .blk .del{ color:var(--danger); }
+  .empty{ color:var(--dim); text-align:center; padding:24px; font-style:italic; }
+  .row{ display:flex; gap:8px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  input.name{ flex:1; min-width:140px; background:#0f1319; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:15px; }
+  button.act{ border:none; border-radius:9px; padding:10px 14px; font-size:14px; cursor:pointer; color:#fff; }
+  .save{ background:var(--accent); } .run{ background:var(--go); } .clear{ background:#3a3f4b; } .stop{ background:var(--danger); }
+  .saved{ margin-top:14px; }
+  .logic{ display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--panel2); margin-bottom:8px; }
+  .logic .nm{ flex:1; font-weight:600; } .logic .cnt{ color:var(--dim); font-size:12px; }
+  .logic button{ border:none; border-radius:7px; padding:7px 11px; font-size:13px; cursor:pointer; color:#fff; }
+  .lp{ background:var(--go); } .le{ background:var(--accent); } .ld{ background:var(--danger); }
+</style></head>
+<body>
+  <header>
+    <h1><span class="c">JCB</span> Code Panel</h1>
+    <a class="back" href="/">&larr; Controller</a>
+    <span class="status" id="status">ready</span>
+  </header>
+  <div class="wrap">
+    <div class="card">
+      <h2>Blocks — tap to add</h2>
+      <div class="palette" id="palette"></div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Program</h2>
+        <div class="prog" id="prog"></div>
+        <div class="row">
+          <input class="name" id="name" placeholder="logic name (e.g. dance)" autocomplete="off">
+          <button class="act save" id="btn-save">💾 Save</button>
+          <button class="act run" id="btn-run">▶ Run</button>
+          <button class="act stop" id="btn-stop">■ Stop</button>
+          <button class="act clear" id="btn-clear">✕ Clear</button>
+        </div>
+      </div>
+      <div class="card saved">
+        <h2>Saved logics</h2>
+        <div id="saved"></div>
+      </div>
+    </div>
+  </div>
+<script>
+const PREFIX = "0c07e925b5653130";
+function hex2(n){ n&=0xff; return (n<16?"0":"")+n.toString(16); }
+function csum(h18){ let x=0; for(let i=0;i<18;i++) x^=parseInt(h18.substr(i*2,2),16); return x^0xe9; }
+function payload(dir, snd, spd){ let h = PREFIX+hex2(dir)+hex2(snd)+hex2(spd)+hex2(spd)+"3c00"+"01"+"000000"; return h+hex2(csum(h)); }
+
+const DEFS = {
+  forward:  {label:"▲ Forward",   cls:"pal-move", bit:0x01, spd:0x21, ms:600},
+  back:     {label:"▼ Back",      cls:"pal-move", bit:0x02, spd:0x21, ms:600},
+  left:     {label:"◄ Left",      cls:"pal-move", bit:0x04, spd:0x00, ms:450},
+  right:    {label:"► Right",     cls:"pal-move", bit:0x08, spd:0x00, ms:450},
+  armup:    {label:"Arm ▲ Up",    cls:"pal-arm",  bit:0x20, spd:0x00, ms:500},
+  armdown:  {label:"Arm ▼ Down",  cls:"pal-arm",  bit:0x10, spd:0x00, ms:500},
+  bodyleft: {label:"Body ↺ Left", cls:"pal-body", bit:0x40, spd:0x00, ms:400},
+  bodyright:{label:"Body ↻ Right",cls:"pal-body", bit:0x80, spd:0x00, ms:400},
+  soundon:  {label:"🔊 Sound On",  cls:"pal-sound", none:true},
+  soundoff: {label:"🔇 Sound Off", cls:"pal-sound", none:true},
+  wait:     {label:"⏱ Wait",      cls:"pal-flow",  waitonly:true, ms:500},
+  stop:     {label:"■ Stop",       cls:"pal-flow",  none:true},
+  repeat:   {label:"🔁 Repeat ×",  cls:"pal-loop",  count:true, n:2, loop:"start"},
+  forever:  {label:"♾ Repeat until Stop", cls:"pal-loop", loop:"forever"},
+  endloop:  {label:"⤴ End Loop",   cls:"pal-loop",  loop:"end"},
+  together:    {label:"⊕ Do Together",  cls:"pal-combo", group:"start"},
+  endtogether: {label:"⊕ End Together", cls:"pal-combo", group:"end"},
+};
+
+let program = [];
+const progEl = document.getElementById("prog");
+const savedEl = document.getElementById("saved");
+const nameEl = document.getElementById("name");
+function setStatus(t){ document.getElementById("status").textContent = t; }
+
+// palette
+const pal = document.getElementById("palette");
+Object.keys(DEFS).forEach(type=>{
+  const d = DEFS[type];
+  const b = document.createElement("button");
+  b.className = d.cls; b.textContent = d.label;
+  b.onclick = ()=>{ const blk={type}; if(d.count) blk.n=d.n||2; else if(d.ms!==undefined) blk.ms=d.ms; program.push(blk); render(); };
+  pal.appendChild(b);
+});
+
+function hasMs(type){ const d=DEFS[type]||{}; return d.ms!==undefined && !d.count; }
+function isGroupStart(type){ const d=DEFS[type]||{}; return d.loop==="start"||d.loop==="forever"||d.group==="start"; }
+function isGroupEnd(type){ const d=DEFS[type]||{}; return d.loop==="end"||d.group==="end"; }
+
+function render(){
+  progEl.innerHTML = "";
+  if(program.length===0){ const e=document.createElement("div"); e.className="empty"; e.textContent="Tap blocks on the left to build your program."; progEl.appendChild(e); }
+  let depth=0;
+  program.forEach((blk, i)=>{
+    const d = DEFS[blk.type] || {label:blk.type};
+    if(isGroupEnd(blk.type)) depth=Math.max(0,depth-1);
+    const row = document.createElement("div"); row.className="blk"+(d.loop?" loop":"")+(d.group?" combo":""); row.draggable=true; row.dataset.i=i;
+    row.style.marginLeft = (depth*18)+"px";
+    const grip=document.createElement("span"); grip.className="grip"; grip.textContent="≡"; row.appendChild(grip);
+    const lbl=document.createElement("span"); lbl.className="lbl"; lbl.textContent=(i+1)+". "+d.label; row.appendChild(lbl);
+    if(hasMs(blk.type)){
+      const inp=document.createElement("input"); inp.type="number"; inp.min="10"; inp.step="10"; inp.value=blk.ms;
+      inp.onchange=()=>{ blk.ms=parseInt(inp.value,10)||0; }; row.appendChild(inp);
+      const u=document.createElement("span"); u.className="unit"; u.textContent="ms"; row.appendChild(u);
+    }
+    if(d.count){
+      const inp=document.createElement("input"); inp.type="number"; inp.min="1"; inp.step="1"; inp.value=blk.n||2;
+      inp.onchange=()=>{ blk.n=Math.max(1,parseInt(inp.value,10)||1); }; row.appendChild(inp);
+      const u=document.createElement("span"); u.className="unit"; u.textContent="times"; row.appendChild(u);
+    }
+    if(isGroupStart(blk.type)) depth++;
+    const up=document.createElement("button"); up.className="mv"; up.textContent="▲"; up.onclick=()=>move(i,-1); row.appendChild(up);
+    const dn=document.createElement("button"); dn.className="mv"; dn.textContent="▼"; dn.onclick=()=>move(i,1); row.appendChild(dn);
+    const del=document.createElement("button"); del.className="del"; del.textContent="✕"; del.onclick=()=>{ program.splice(i,1); render(); }; row.appendChild(del);
+    // desktop drag reorder
+    row.ondragstart=(e)=>{ dragFrom=i; row.classList.add("dragging"); e.dataTransfer.effectAllowed="move"; };
+    row.ondragend=()=>{ row.classList.remove("dragging"); };
+    row.ondragover=(e)=>{ e.preventDefault(); };
+    row.ondrop=(e)=>{ e.preventDefault(); const to=i; if(dragFrom>=0 && dragFrom!==to){ const it=program.splice(dragFrom,1)[0]; program.splice(to,0,it); dragFrom=-1; render(); } };
+    progEl.appendChild(row);
+  });
+}
+let dragFrom=-1;
+function move(i, dir){ const j=i+dir; if(j<0||j>=program.length) return; const t=program[i]; program[i]=program[j]; program[j]=t; render(); }
+
+// ---- run a program ----
+let running=false;
+function sleepMs(ms){ return new Promise(r=>setTimeout(r, ms)); }
+async function post(path, body){ try{ return await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}); }catch(e){} }
+async function runProgram(blocks){
+  if(running){ setStatus("already running"); return; }
+  running=true; setStatus("running…");
+  let snd=0x04; const stack=[]; let i=0, guard=0;
+  while(i<blocks.length){
+    if(!running) break;
+    if(++guard>20000){ setStatus("stopped (loop guard)"); break; }
+    const b=blocks[i]; const d=DEFS[b.type]; if(!d){ i++; continue; }
+    if(b.type==="repeat"){ stack.push({start:i, left:Math.max(1,b.n||1), forever:false}); i++; continue; }
+    if(b.type==="forever"){ stack.push({start:i, forever:true}); i++; continue; }
+    if(b.type==="endloop"){
+      const top=stack[stack.length-1];
+      if(!top){ i++; continue; }
+      if(top.forever){ await sleepMs(10); i=top.start+1; continue; }
+      top.left--; if(top.left>0){ i=top.start+1; continue; } stack.pop(); i++; continue;
+    }
+    if(b.type==="together"){
+      let dep=0, end=blocks.length;
+      for(let k=i+1;k<blocks.length;k++){ const tk=blocks[k].type; if(tk==="together")dep++; else if(tk==="endtogether"){ if(!dep){end=k;break;} dep--; } }
+      const moves=[];
+      for(let k=i+1;k<end;k++){ const bb=blocks[k], dd=DEFS[bb.type]||{};
+        if(bb.type==="soundon") snd=0x05; else if(bb.type==="soundoff") snd=0x04;
+        else if(dd.bit!==undefined) moves.push({bit:dd.bit, spd:dd.spd||0, ms:bb.ms||300}); }
+      if(moves.length){
+        const times=[...new Set(moves.map(m=>m.ms))].sort((a,b)=>a-b); let prev=0;
+        for(const ft of times){ if(!running) break;
+          let dir=0, spd=0; for(const m of moves){ if(m.ms>prev){ dir|=m.bit; if(m.spd) spd=m.spd; } }
+          setStatus("together: dir "+dir.toString(16));
+          await post("/send",{name:"code",payload:payload(dir,snd,spd)}); await sleepMs(ft-prev); prev=ft; }
+        await post("/send",{name:"code",payload:payload(0x00,snd,0x00)}); await sleepMs(120);
+      }
+      i=end+1; continue;
+    }
+    if(b.type==="endtogether"){ i++; continue; }
+    setStatus("step "+(i+1)+": "+d.label);
+    if(b.type==="soundon"){ snd=0x05; await post("/send",{name:"code",payload:payload(0x00,snd,0x00)}); await sleepMs(120); i++; continue; }
+    if(b.type==="soundoff"){ snd=0x04; await post("/send",{name:"code",payload:payload(0x00,snd,0x00)}); await sleepMs(120); i++; continue; }
+    if(b.type==="wait"){ await sleepMs(b.ms||0); i++; continue; }
+    if(b.type==="stop"){ await post("/send",{name:"code",payload:payload(0x00,0x04,0x00)}); await sleepMs(150); i++; continue; }
+    const ms=b.ms||300;
+    await post("/send",{name:"code",payload:payload(d.bit,snd,d.spd),pulse_ms:ms});
+    await sleepMs(ms+120); i++;
+  }
+  await post("/send",{name:"code",payload:payload(0x00,0x04,0x00)});
+  setTimeout(()=>post("/stop",{}), 200);
+  running=false; setStatus("done");
+}
+
+// ---- saved logics ----
+async function loadSaved(){
+  let j; try{ j=await (await fetch("/logics")).json(); }catch(e){ return; }
+  const logics=j.logics||{}; savedEl.innerHTML="";
+  const names=Object.keys(logics).sort();
+  if(names.length===0){ savedEl.innerHTML="<div class='empty'>No saved logics yet.</div>"; return; }
+  names.forEach(nm=>{
+    const blocks=logics[nm]||[];
+    const row=document.createElement("div"); row.className="logic";
+    const n=document.createElement("span"); n.className="nm"; n.textContent=nm; row.appendChild(n);
+    const c=document.createElement("span"); c.className="cnt"; c.textContent=blocks.length+" blocks"; row.appendChild(c);
+    const p=document.createElement("button"); p.className="lp"; p.textContent="▶"; p.onclick=()=>runProgram(blocks); row.appendChild(p);
+    const e=document.createElement("button"); e.className="le"; e.textContent="Edit"; e.onclick=()=>{ program=JSON.parse(JSON.stringify(blocks)); nameEl.value=nm; render(); setStatus("editing '"+nm+"'"); }; row.appendChild(e);
+    const del=document.createElement("button"); del.className="ld"; del.textContent="Delete"; del.onclick=async()=>{ if(!confirm("Delete logic '"+nm+"'?")) return; await post("/logic/delete",{name:nm}); loadSaved(); }; row.appendChild(del);
+    savedEl.appendChild(row);
+  });
+}
+
+document.getElementById("btn-save").onclick=async()=>{
+  const nm=nameEl.value.trim();
+  if(!nm){ setStatus("enter a name first"); nameEl.focus(); return; }
+  if(program.length===0){ setStatus("program is empty"); return; }
+  await post("/logic/save",{name:nm, blocks:program});
+  setStatus("saved '"+nm+"'"); loadSaved();
+};
+document.getElementById("btn-run").onclick=()=>{ if(program.length) runProgram(program); };
+document.getElementById("btn-stop").onclick=async()=>{ running=false; await post("/send",{name:"code",payload:payload(0x00,0x04,0x00)}); setTimeout(()=>post("/stop",{}),150); setStatus("stopped"); };
+document.getElementById("btn-clear").onclick=()=>{ program=[]; nameEl.value=""; render(); setStatus("cleared"); };
+
+render(); loadSaved();
+</script>
+</body></html>
